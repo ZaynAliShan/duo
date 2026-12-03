@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { differenceInCalendarDays, format } from "date-fns";
@@ -8,21 +8,14 @@ import AddSheet from "./AddSheet";
 import Confetti from "./Confetti";
 import Photo from "./Photo";
 import NuxTour from "./NuxTour";
+import Sheet from "./Sheet";
+import { GROUPS, pagesFor, tabSlots, movedToMore, listOf } from "@/lib/nav";
 import { flush, queued } from "@/lib/offline-queue";
 import { fromKey } from "@/lib/format";
 import { signOutClean } from "@/lib/session";
 import { readInvite, clearInviteCookie } from "@/lib/invite-cookie";
 
-export const NAV = [
-  { href: "/today", ico: "🏠", label: "Today", tab: "Today" },
-  { href: "/feed", ico: "📸", label: "Our feed", tab: "Feed" },
-  { href: "/goals", ico: "🎯", label: "Goals", tab: "Goals" },
-  { href: "/mems", ico: "🎞", label: "Memories", tab: "Memories" },
-  { href: "/notes", ico: "📌", label: "Corkboard", tab: "Corkboard" },
-  { href: "/cycle", ico: "🌸", label: "Her cycle", tab: "Cycle" },
-  { href: "/cal", ico: "📅", label: "Calendars", tab: "Calendars" },
-  { href: "/us", ico: "💸", label: "Us", tab: "Us" },
-];
+const TABS_KEY = "duo-tabs-v1"; // the tab bar this device last showed, so a change can be pointed out once
 
 export function Avatar({ profile, cls, size }) {
   const letter = (profile?.display_name || "?").trim().charAt(0).toUpperCase() || "?";
@@ -40,6 +33,12 @@ export default function AppShell({ children }) {
   const [addOpen, setAddOpen] = useState(false);
   const [pending, setPending] = useState(0);
   const [stuck, setStuck] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moved, setMoved] = useState(null); // names of pages that just left the tab bar for More
+  // the phone bar has four slots; which pages fill them is a rule (lib/nav.js), not a list
+  const pages = useMemo(() => pagesFor({ me, partner }), [me, partner]);
+  const { bar, more } = useMemo(() => tabSlots(pages), [pages]);
+  const barKey = bar.map((n) => n.id).join(",");
   const bare = pathname.startsWith("/onboarding") || pathname.startsWith("/waiting");
 
   // offline queue: replay when we're back
@@ -63,6 +62,20 @@ export default function AppShell({ children }) {
     if (!me?.couple_id) return;
     if (readInvite()) { clearInviteCookie(); toast("you're already in a Duo — that invite was ignored 💛"); }
   }, [me?.couple_id]);
+
+  useEffect(() => { setMoreOpen(false); }, [pathname]);
+  // pages that had a tab the last time this device looked and are under More now: say so once
+  useEffect(() => {
+    if (!me?.couple_id) return;
+    let before = null, knewOldBar = false;
+    try { before = localStorage.getItem(TABS_KEY); knewOldBar = !!JSON.parse(localStorage.getItem("duo-nux-v2") || "null")?.welcomed; } catch {}
+    if (before === barKey) return;
+    // no record yet: someone who already used Duo knew the old bar (every page in a row); a newcomer has nothing to be told
+    const gone = before != null ? movedToMore(before.split(","), pages) : knewOldBar ? more : [];
+    if (gone.length) setMoved(gone.map((n) => n.label));
+    else { try { localStorage.setItem(TABS_KEY, barKey); } catch {} }
+  }, [barKey, me?.couple_id]);
+  const gotIt = () => { setMoved(null); try { localStorage.setItem(TABS_KEY, barKey); } catch {} };
 
   // "opening Duo…" must not be forever: after 8 s show what's wrong and a way out
   useEffect(() => {
@@ -92,6 +105,7 @@ export default function AppShell({ children }) {
   const since = couple?.together_since || couple?.anniversary;
   const days = since ? differenceInCalendarDays(new Date(), fromKey(since)) : null;
   const active = (href) => pathname === href || pathname.startsWith(href + "/");
+  const inMore = more.some((n) => active(n.href));
 
   return (
     <div className="app">
@@ -101,11 +115,12 @@ export default function AppShell({ children }) {
           <button className="theme-mini" onClick={flipTheme} aria-label="switch between light and dark">{theme === "dark" ? "☀️" : "🌙"}</button>
         </div>
         <button className="add-side" id="addSide" onClick={() => setAddOpen(true)}>＋ Add an entry</button>
-        {NAV.map((n) => (
+        {pages.map((n, i) => [
+          n.group && n.group !== pages[i - 1]?.group && <div className="nav-group" key={"g-" + n.group}>{GROUPS[n.group]}</div>,
           <Link key={n.href} href={n.href} className={"navitem" + (active(n.href) ? " active" : "")} data-pane={n.href.slice(1)}>
             <span className="ico">{n.ico}</span>{n.label}
-          </Link>
-        ))}
+          </Link>,
+        ])}
         <div className="side-foot">
           <div className="foot-row">
             <div className="avatars"><Avatar profile={me} cls="you" />{partner && <Avatar profile={partner} cls="him" />}</div>
@@ -130,13 +145,33 @@ export default function AppShell({ children }) {
       </div>
 
       <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>
-      <nav className="tabbar">
-        {NAV.map((n) => (
-          <Link key={n.href} href={n.href} className={"tab" + (active(n.href) ? " active" : "")} data-pane={n.href.slice(1)}>
+      {moved && (
+        <button className="moved-note" onClick={gotIt}>
+          {listOf(moved)} now live under <b>More</b> 💛<small>got it</small>
+        </button>
+      )}
+      <nav className="tabbar" aria-label="pages">
+        {bar.map((n) => (
+          <Link key={n.href} href={n.href} className={"tab" + (active(n.href) && !moreOpen ? " active" : "")} data-pane={n.href.slice(1)}>
             <span className="ico">{n.ico}</span><span className="tl">{n.tab}</span>
           </Link>
         ))}
+        {/* More stays lit while you are on one of its pages */}
+        <button className={"tab" + (inMore || moreOpen ? " active" : "")} id="moreTab" aria-haspopup="dialog" aria-expanded={moreOpen}
+          onClick={() => { setMoreOpen(true); if (moved) gotIt(); }}>
+          <span className="ico more-dots" aria-hidden="true">•••</span><span className="tl">More</span>
+        </button>
       </nav>
+      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} className="more-sheet">
+        <h3 className="c-title">everything else</h3>
+        <div className="tiles wide">
+          {more.map((n) => (
+            <Link key={n.href} href={n.href} className={"tile" + (active(n.href) ? " on" : "")} aria-current={active(n.href) ? "page" : undefined} onClick={() => setMoreOpen(false)}>
+              <span className="e" aria-hidden="true">{n.ico}</span><span className="n">{n.label}</span>
+            </Link>
+          ))}
+        </div>
+      </Sheet>
 
       <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); if (pathname !== "/feed") router.push("/feed"); }} />
       {pending > 0 && <div className="sync-pill">syncing {pending} {pending === 1 ? "entry" : "entries"}…</div>}

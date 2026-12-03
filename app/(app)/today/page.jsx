@@ -12,11 +12,12 @@ import { MOODS } from "@/lib/palette";
 import { copy } from "@/lib/copy";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { buildModel, cycleInfo, PHASES } from "@/lib/cycle";
+import { periodOf, inPeriod, byDay, byCategory, sumOf } from "@/lib/spend";
 
 const DAYS_BACK = 70;
 
 export default function TodayPage() {
-  const { supabase, me, partner, couple, tz, toast } = useDuo();
+  const { supabase, me, partner, couple, tz, toast, categories } = useDuo();
   const router = useRouter();
   const [greet, setGreet] = useState("Hello, you two 💛");
   useEffect(() => { setGreet(greeting(tz)); }, [tz]);
@@ -54,6 +55,10 @@ export default function TodayPage() {
     const todayExp = d.entries.filter((e) => e.kind === "expense" && isToday(e.happened_at));
     const spent = todayExp.reduce((s, e) => s + Number(e.amount), 0);
     const mine = todayExp.filter((e) => e.user_id === me.id).reduce((s, e) => s + Number(e.amount), 0);
+    // this week (Monday to Sunday), for the money card
+    const wk = periodOf("week", today), wkRows = inPeriod(d.entries.filter((e) => e.kind === "expense").map((e) => ({ ...e, k: dayKey(e.happened_at, tz) })), wk);
+    const topId = byCategory(wkRows)[0]?.id, topCat = topId ? categories.find((c) => c.id === topId) || { name: "Other", emoji: "🌀" } : null;
+    const week = { total: sumOf(wkRows), days: byDay(wkRows, wk, today), top: topCat };
     const savedToday = d.contribs.filter((c) => isToday(c.created_at)).reduce((s, c) => s + Number(c.amount), 0);
     // logging streak — consecutive days (couple tz) with ≥1 entry by either partner (full history, not the feed window)
     const days = new Set(d.streakDays.map((e) => dayKey(e.happened_at, tz)));
@@ -95,8 +100,8 @@ export default function TodayPage() {
     let cyc = null;
     if (partner) { const rows = d.cycles.filter((c) => c.user_id === partner.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); if (info) cyc = { info, meta: PHASES[info.phase] }; } }
     const lastPing = partner ? d.pings.find((p) => p.from_user === partner.id) || null : null;
-    return { spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, lastPing };
-  }, [d, today, me?.id, partner?.id]);
+    return { week, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, lastPing };
+  }, [d, today, me?.id, partner?.id, categories]);
 
   async function ping(e) {
     heartPop(e.currentTarget);
@@ -115,6 +120,20 @@ export default function TodayPage() {
       <div className="date-line">{format(fromKey(today), "EEEE, d MMMM yyyy")}</div>
       <LoadError error={error} onRetry={refresh} what="the latest" />
       {view.lastPing && <div className="q-hidden" style={{ marginBottom: 10 }}>{copy.pingFrom(first(pName), ago(view.lastPing.created_at))}</div>}
+
+      {/* the money card: one tile per money page (Spending now; accounts and office join with their pages) */}
+      <div className="money-card">
+        <button className="week-tile" onClick={() => router.push("/spending")} aria-label={`This week you two spent ${fmt(view.week.total)}, ${fmt(view.spent)} of it today — open Spending`}>
+          <div className="row-top"><span className="label">💸 This week</span><span className="go">spending →</span></div>
+          <div className="wt-mid">
+            <div>
+              <div className="big"><CountUp n={view.week.total} /></div>
+              <div className="sub">{view.week.total ? <>today <b>{fmt(view.spent)}</b>{view.week.top ? <> · mostly {view.week.top.emoji} {view.week.top.name}</> : null}</> : copy.spentNothing}</div>
+            </div>
+            <WeekBars days={view.week.days} today={today} />
+          </div>
+        </button>
+      </div>
 
       <div className="today-grid">
         <div className="col-side">
@@ -190,12 +209,6 @@ export default function TodayPage() {
             <div className="streak-card"><div className="fire">🔥</div><div className="num">{view.streak}</div><div className="lbl">day logging streak</div></div>
           </div>
 
-          <button className="spent-card" onClick={() => router.push("/feed")} aria-label="Spent today — see it in our feed">
-            <div className="row-top"><span className="label">Spent together · today</span><span className="go">our feed →</span></div>
-            <div className="big"><CountUp n={view.spent} /></div>
-            <div className="sub">{view.spent ? <>you <b>{fmt(view.mine)}</b> · {partner ? first(pName) : "them"} <b>{fmt(view.spent - view.mine)}</b></> : copy.spentNothing}</div>
-          </button>
-
           <div className="glance">
             <h4>Our jars, at a glance 🎯</h4>
             {view.jars.length ? view.jars.map((g) => (
@@ -221,6 +234,12 @@ export default function TodayPage() {
       <CheckInSheet open={ciOpen} onClose={() => setCiOpen(false)} today={today} existing={view.myCi} />
     </>
   );
+}
+
+/** seven small bars, Monday to Sunday, today's in coral */
+function WeekBars({ days, today }) {
+  const max = Math.max(1, ...days.map((x) => x.amt));
+  return <div className="wt-bars" aria-hidden="true">{days.map((x) => <i key={x.k} className={x.k === today ? "on" : ""} style={{ height: Math.max(2, Math.round((x.amt / max) * 100)) + "%" }} />)}</div>;
 }
 
 function CountUp({ n }) {

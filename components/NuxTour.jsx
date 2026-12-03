@@ -18,7 +18,8 @@ const TAB_COACH = (p) => ({
   notes: "Leave a note, start a list, tick things off together. The forget-me-nots 🌸 remember what you should never have to ask twice.",
   cycle: "Her rhythm, shared with care. Duo tells you the phase and how to show up — no math, no judging, ever 🌸",
   cal: "Spending days, plans, countdowns — money-life and life-life on the same page. Tap any day for its story.",
-  us: "The monthly picture — always about the two of you as a team, never a leaderboard. No red in here, ever.",
+  spending: "Where the money went, week by week — always about the two of you as a team, never a leaderboard. Tap an underlined word to change the view. No red in here, ever.",
+  us: "Your story so far, last month's recap, and your settings 💛",
 });
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { seenTabs: {} }; } catch { return { seenTabs: {} }; } };
 const save = (n) => { try { localStorage.setItem(KEY, JSON.stringify(n)); } catch {} };
