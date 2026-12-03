@@ -210,6 +210,10 @@ check(true, "Us points to Spending");
 await zp.locator("#moreTab").click(); await zp.waitForSelector(".more-sheet.show"); await zp.keyboard.press("Escape"); await zp.waitForTimeout(400);
 check(await zp.locator(".more-sheet.show").count() === 0, "Escape closes More");
 
+await zp.locator(".mobilebar .wordmark").click(); await zp.waitForURL("**/today");
+check(true, 'tapping "duo 💛" at the top goes to Today');
+await openSpending(zp);
+
 console.log("the one-time note");
 await zp.evaluate(() => localStorage.removeItem("duo-tabs-v1")); // as if this phone last saw the old eight-tab bar
 await zp.reload(); await zp.waitForSelector(".moved-note"); await zp.waitForSelector(".sp-cat"); await zp.waitForTimeout(600);
@@ -250,6 +254,11 @@ await login(hp, "b@duo.test"); await calm(hp);
 check((await hp.locator(".side .nav-group").allTextContents()).join("|") === "Money|Us", "the sidebar is grouped: Money, Us");
 check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).join("|") === "Today|Spending|Our feed|Goals|Memories|Corkboard|Her cycle|Calendars|Us", "…Today, then Spending, then the rest");
 check(!(await hp.locator(".tabbar").isVisible()), "no tab bar on a laptop");
+const lines = await hp.evaluate(() => [...document.querySelectorAll(".side .navitem, .side .wordmark, .side-foot .anniv a, a.cd-pill")].map((a) => getComputedStyle(a).textDecorationLine));
+check(lines.length >= 11 && lines.every((l) => l === "none"), "sidebar rows, the wordmark and the add-a-date pill carry no link underline");
+await hp.goto(BASE + "/goals"); await hp.waitForSelector(".side .wordmark"); await calm(hp);
+await hp.locator(".side .wordmark").click(); await hp.waitForURL("**/today");
+check(await hp.locator(".side .navitem.active").innerText().then((t) => t.includes("Today")), 'clicking "duo 💛" in the sidebar goes to Today');
 await hp.waitForSelector(".week-tile");
 await hp.screenshot({ path: `${OUT}/09_today_1280.png` });
 await openSpending(hp);

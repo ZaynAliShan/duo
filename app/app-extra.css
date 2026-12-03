@@ -200,7 +200,8 @@ select.note-input{appearance:none;}
 }
 
 /* ============ navigation: four tabs + More, grouped sidebar ============ */
-a.tab{text-decoration:none;}
+a.tab,a.navitem,a.wordmark,a.cd-pill,.side-foot .anniv a{text-decoration:none;} /* tabs, rows, the wordmark and pills are not text links: no browser underline */
+a.wordmark{cursor:pointer;}
 .tab .ico.more-dots{font-weight:900;letter-spacing:1px;filter:none;line-height:1.2;}
 a.tile{text-decoration:none;color:inherit;}
 .more-sheet .tiles{padding-bottom:6px;}

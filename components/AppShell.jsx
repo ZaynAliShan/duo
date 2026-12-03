@@ -111,7 +111,7 @@ export default function AppShell({ children }) {
     <div className="app">
       <aside className="side">
         <div className="wordrow">
-          <div className="wordmark">duo <span>💛</span></div>
+          <Link href="/today" className="wordmark" aria-label="Duo — go to Today">duo <span aria-hidden="true">💛</span></Link>
           <button className="theme-mini" onClick={flipTheme} aria-label="switch between light and dark">{theme === "dark" ? "☀️" : "🌙"}</button>
         </div>
         <button className="add-side" id="addSide" onClick={() => setAddOpen(true)}>＋ Add an entry</button>
@@ -133,7 +133,7 @@ export default function AppShell({ children }) {
 
       <div className="content">
         <header className="mobilebar">
-          <div className="wordmark">duo <span>💛</span></div>
+          <Link href="/today" className="wordmark" aria-label="Duo — go to Today">duo <span aria-hidden="true">💛</span></Link>
           <div className="bar-right">
             <button className="theme-mini" onClick={flipTheme} aria-label="switch between light and dark">{theme === "dark" ? "☀️" : "🌙"}</button>
             <div className="avatars"><Avatar profile={me} cls="you" />{partner && <Avatar profile={partner} cls="him" />}</div>
