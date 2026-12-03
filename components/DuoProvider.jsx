@@ -9,7 +9,7 @@ const Ctx = createContext(null);
 export const useDuo = () => useContext(Ctx);
 
 const LIVE_TABLES = ["profiles", "couples", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions",
-  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories"];
+  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts"];
 
 /** Unwrap a supabase response or throw — pages must not render "Rs 0" on a failed fetch. */
 export function must(res) {
@@ -25,6 +25,8 @@ export function DuoProvider({ userId, children }) {
   const [partner, setPartner] = useState(null);
   const [couple, setCouple] = useState(null);
   const [categories, setCategories] = useState([]);
+  const [accounts, setAccounts] = useState([]);       // every payment method in the couple (names for the feed)
+  const [accountsReady, setAccountsReady] = useState(false); // false until the table answers — the "paid with" row hides itself
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [theme, setTheme] = useState("light");
@@ -44,10 +46,11 @@ export function DuoProvider({ userId, children }) {
     setLoadError(null);
     setMe(mine || null);
     if (mine?.couple_id) {
-      const [{ data: c }, { data: members }, { data: cats }] = await Promise.all([
+      const [{ data: c }, { data: members }, { data: cats }, { data: accs, error: accErr }] = await Promise.all([
         supabase.from("couples").select("*").eq("id", mine.couple_id).maybeSingle(),
         supabase.from("profiles").select("*").eq("couple_id", mine.couple_id),
         supabase.from("categories").select("*").eq("couple_id", mine.couple_id).order("sort"),
+        supabase.from("accounts").select("*").eq("couple_id", mine.couple_id).order("created_at"),
       ]);
       if (seq !== loadSeq.current) return;
       setCouple(c || null);
@@ -55,13 +58,14 @@ export function DuoProvider({ userId, children }) {
       partnerName.current = p?.display_name || "your person";
       setPartner(p);
       setCategories(cats || []);
+      setAccounts(accs || []); setAccountsReady(!accErr);
       if (hadPartner.current === false && p) {
         toast("You're linked! 🎉");
         confettiRef.current?.();
       }
       hadPartner.current = !!p;
     } else {
-      setCouple(null); setPartner(null); setCategories([]);
+      setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false);
     }
     setLoading(false);
   }, [userId]);
@@ -111,12 +115,14 @@ export function DuoProvider({ userId, children }) {
     const fanOut = (table) => (payload) => {
       const ev = { table, type: payload.eventType, new: payload.new, old: payload.old };
       listeners.current.forEach((fn) => { try { fn(ev); } catch (e) { console.error(e); } });
-      if (table === "profiles" || table === "couples" || table === "categories") load();
+      if (table === "profiles" || table === "couples" || table === "categories" || table === "accounts") load();
       if (table === "pings" && payload.eventType === "INSERT" && payload.new?.from_user !== userId) {
         toast(`💛 ${partnerName.current} is thinking of you`);
       }
     };
     LIVE_TABLES.forEach((table) => {
+      // a table Realtime doesn't know yet (code deployed before its migration) would take the whole channel down
+      if (table === "accounts" && !accountsReady) return;
       const filter = table === "couples" ? `id=eq.${couple.id}` : `couple_id=eq.${couple.id}`;
       ch.on("postgres_changes", { event: "INSERT", schema: "public", table, filter }, fanOut(table));
       ch.on("postgres_changes", { event: "UPDATE", schema: "public", table, filter }, fanOut(table));
@@ -138,7 +144,7 @@ export function DuoProvider({ userId, children }) {
     const onWake = () => { if (document.visibilityState === "visible") { load(); listeners.current.forEach((fn) => { try { fn({ table: "*", type: "RESYNC" }); } catch {} }); } };
     document.addEventListener("visibilitychange", onWake);
     return () => { document.removeEventListener("visibilitychange", onWake); supabase.removeChannel(ch); };
-  }, [couple?.id, userId, load]);
+  }, [couple?.id, userId, load, accountsReady]);
 
   // solo mode (or a profile row that hasn't landed yet): nothing to subscribe to — poll, but only while
   // the tab is actually on screen, and back off once it's clearly a long wait
@@ -169,15 +175,20 @@ export function DuoProvider({ userId, children }) {
     else if (me.couple_id && partner && (wait || (onb && me.display_name))) router.replace("/today");
   }, [loading, me, partner, pathname]);
 
+  // my own live payment methods, cards first and cash last — the order of the "paid with" chips
+  const myAccounts = useMemo(() => accounts.filter((a) => a.owner_id === userId && !a.archived)
+    .sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))), [accounts, userId]);
+
   const value = useMemo(() => ({
-    supabase, me, partner, couple, categories, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    accountOf: (id) => (id ? accounts.find((a) => a.id === id) || null : null),
     tz: couple?.timezone || "Asia/Karachi",
     who: (uid) => (uid === userId ? "you" : "him"),
     nameOf: (uid) => (uid === userId ? me?.display_name || "you" : partner?.display_name || "your person"),
     letterOf: (uid) => initials(uid === userId ? me?.display_name : partner?.display_name),
     setConfetti: (fn) => { confettiRef.current = fn; },
     confetti: () => confettiRef.current?.(),
-  }), [me, partner, couple, categories, loading, loadError, theme, userId]);
+  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, loading, loadError, theme, userId]);
 
   return (
     <Ctx.Provider value={value}>

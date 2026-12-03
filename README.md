@@ -25,6 +25,7 @@ The `web` container runs `next dev` with your source bind-mounted, so every save
 ## Tests
 - `npm test` — pure functions in `lib/` (`cycle.js`, `pace.js`, `recap.js`).
 - `node scripts/negative-test.mjs` — the RLS gate: a third account sees zero rows/objects, can't join, can't redeem; partner blur/own-only rules.
+- `node scripts/ui-money.mjs` — the money plan walk-through on the one-sentence ＋ sheet: add a card from the sheet, log with it, feed tag, pre-selection, edit, day/note/Moment, settings, partner's view, typing the amount on a laptop, and "sentence + keys + button all visible" at six phone sizes.
 - `node scripts/seed-demo.mjs` — a linked demo couple (`a@duo.test` Zain · `b@duo.test` Hamna) with a month of data.
 - Headless UI (Playwright, installed separately): `scripts/ui-check.mjs` (every page, both viewports, add-sheet), `scripts/ui-responsive.mjs` (every public + private page at 16 viewports 320px→4K; fails on horizontal overflow, screenshots to `shots/responsive/`; `ONLY=phone-320,4k` to narrow), `scripts/ui-flows.mjs` (two live browsers: blur/reveal, QOTD, hearts, ping, jars, notes, cycle, marks), `scripts/ui-onboarding.mjs` (real email → code → onboarding → invite → join).
 

@@ -90,3 +90,111 @@ select.note-input{appearance:none;}
 .sheet.show{visibility:visible;transition-delay:0s;}
 /* Editable placeholders live in CSS so React never owns a text node inside a contentEditable */
 [data-placeholder].empty::before{content:attr(data-placeholder);}
+
+/* ============ money plan · step 1: the ＋ sheet as one sentence ============ */
+/* One coloured button per sheet. Everything else is quiet until it's the thing being changed. */
+
+/* the sheet itself takes focus when it opens (so Escape and typing work); a ring around the whole card says nothing */
+.sheet:focus,.sheet:focus-visible{outline:none;}
+
+/* General · Moment — text tabs, not pills */
+.tabs-quiet{display:flex;gap:22px;justify-content:center;margin-bottom:2px;}
+.tabs-quiet button{border:none;background:none;cursor:pointer;font-weight:800;font-size:14px;color:var(--ink-soft);opacity:.65;padding:10px 4px 12px;min-height:44px;position:relative;transition:opacity .15s;}
+.tabs-quiet button:hover{opacity:1;}
+.tabs-quiet button.active{color:var(--ink);opacity:1;}
+.tabs-quiet button.active::after{content:"";position:absolute;left:50%;bottom:6px;width:18px;height:3px;border-radius:2px;background:var(--coral);transform:translateX(-50%);}
+
+/* the sentence: every underlined word is a button */
+.say{font-family:var(--hand);font-size:25px;line-height:1.72;text-align:center;margin:8px 2px 0;color:var(--ink);text-wrap:balance;}
+.say-w{border:none;background:none;cursor:pointer;font:inherit;color:inherit;padding:1px 4px;border-bottom:2.5px solid var(--butter);border-radius:0;transition:background .15s, color .15s;-webkit-tap-highlight-color:transparent;}
+.say-g{white-space:nowrap;}
+.say-w .num{font-family:var(--round);font-weight:800;font-size:29px;font-variant-numeric:tabular-nums;}
+.say-w.empty{color:var(--ink-soft);}
+.say-w:hover{background:color-mix(in srgb, var(--butter) 35%, transparent);}
+.say-w.on,.say-w.on.empty{background:var(--butter);color:#5A3A22;border-radius:9px;border-bottom-color:transparent;}
+.say-note{display:block;margin:0 auto;border:none;background:none;cursor:pointer;font-family:var(--hand);font-size:17px;color:var(--ink-soft);padding:9px 12px;min-height:40px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.say-note.on{color:var(--ink);}
+.say-note.photo{margin-top:-4px;}
+.say-hint{text-align:center;font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:0 0 4px;}
+/* the area under the sentence keeps one height, so swapping keys for choices never makes the sheet jump */
+.say-area{min-height:214px;margin-bottom:4px;}
+
+/* number keys: digits, no boxes */
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;}
+.keys button{border:none;background:transparent;cursor:pointer;font-size:25px;font-weight:700;height:52px;border-radius:14px;transition:background .12s;-webkit-tap-highlight-color:transparent;}
+.keys button:hover{background:color-mix(in srgb, var(--chip) 60%, transparent);}
+.keys button:active{background:var(--chip);}
+.keys .soft{color:var(--ink-soft);font-size:21px;}
+
+/* choices as a grid of icons */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding-top:8px;max-height:232px;overflow-y:auto;}
+.tiles.wide{grid-template-columns:repeat(3,1fr);max-height:none;padding:6px 0 10px;}
+/* moment kinds are short phrases, not single words — let them take two lines instead of an ellipsis */
+.tiles.wide .tile .n{white-space:normal;line-height:1.2;text-align:center;}
+.tile{border:none;background:transparent;cursor:pointer;border-radius:16px;padding:9px 2px 8px;min-height:64px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;transition:background .15s, transform .12s;-webkit-tap-highlight-color:transparent;}
+.tile .e{font-size:25px;line-height:1.1;}
+.tile .n{font-size:11.5px;font-weight:800;color:var(--ink-soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tile:hover{background:color-mix(in srgb, var(--chip) 70%, transparent);}
+.tile.on{background:var(--butter);}
+.tile.on .n{color:#5A3A22;}
+.tile:active{transform:scale(.95);}
+
+/* the few remaining pills: card and day choices, shown only while that word is open */
+.pick-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:18px 0 12px;}
+.pick{border:none;background:var(--chip);color:var(--ink);cursor:pointer;font-weight:800;font-size:13.5px;padding:11px 16px;border-radius:999px;min-height:44px;transition:transform .12s;}
+.pick:active{transform:scale(.95);}
+.pick.on{background:var(--butter);color:#5A3A22;}
+.pick.add{background:transparent;border:1.5px dashed var(--line);color:var(--ink-soft);min-width:44px;}
+.pick.add.on{background:var(--chip);color:var(--ink);}
+.say-notebox{display:flex;gap:8px;align-items:center;padding-top:22px;}
+.say-notebox .note-input{margin-bottom:0;}
+.say-area .pick-cal{margin-bottom:4px;}
+.moment-box .note-input{margin-bottom:2px;}
+.edit-sheet .g-del{margin-top:4px;}
+
+/* add a card, inline */
+.acct-form{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px 10px;margin:0 0 8px;box-shadow:var(--shadow);}
+.acct-form .note-input{margin-bottom:10px;}
+.acct-kinds{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+.acct-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;}
+.acct-add{border:none;cursor:pointer;background:var(--butter);color:#5A3A22;font-weight:800;font-size:13.5px;padding:10px 16px;border-radius:999px;min-height:44px;}
+.acct-add:disabled{opacity:.45;cursor:default;}
+.date-chip.add{border-style:dashed;min-width:44px;text-align:center;color:var(--ink-soft);}
+
+/* Save stays on screen. The sheet gives up its own bottom padding and the foot carries it instead, so
+   `bottom:0` means the very bottom of the sheet in every browser engine (no padding-box ambiguity). */
+.sheet.add-sheet{padding-bottom:0;scroll-padding-bottom:96px;}
+.sheet-foot{
+  position:sticky;bottom:0;z-index:3;
+  margin:0 -20px;padding:10px 20px calc(20px + env(safe-area-inset-bottom));
+  background:linear-gradient(to top, var(--ground) 86%, transparent);
+}
+@media (min-width:900px){
+  .sheet-foot{margin:0 -26px;padding:10px 26px 26px;border-radius:0 0 28px 28px;}
+  /* on a laptop you type the amount, so the area only has to hold the choices */
+  .say-area{min-height:150px;}
+  .say{font-size:27px;margin-top:10px;}
+}
+/* short screens (a small phone, or any phone inside Safari with its bars showing): the sentence, every key
+   and the button are all visible at once — nothing hides behind the pinned button */
+@media (max-height:720px) and (max-width:899px){
+  .add-sheet{max-height:97vh;padding-top:8px;}
+  .add-sheet .grabber{margin-bottom:4px;}
+  .add-sheet .say{font-size:23px;line-height:1.6;margin-top:4px;}
+  .add-sheet .say-w .num{font-size:26px;}
+  .add-sheet .say-note{padding:6px 12px;min-height:34px;}
+  .add-sheet .keys button{height:46px;}
+  .add-sheet .say-area{min-height:190px;}
+  .add-sheet .tile{min-height:58px;padding:7px 2px 6px;}
+  .add-sheet .save-btn{padding:13px;font-size:16px;}
+  .add-sheet .sheet-foot{padding-top:6px;}
+}
+@media (max-height:600px) and (max-width:899px){
+  .add-sheet .say{font-size:21px;line-height:1.5;}
+  .add-sheet .keys button{height:40px;font-size:23px;}
+  .add-sheet .say-area{min-height:166px;}
+  .add-sheet .tabs-quiet button{min-height:38px;padding:7px 4px 10px;}
+}
+@media (prefers-reduced-motion: reduce){
+  .tile,.pick,.keys button,.say-w{transition:none;}
+}

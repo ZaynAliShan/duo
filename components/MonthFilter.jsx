@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { addMonths, format, startOfMonth, subMonths } from "date-fns";
-import { MiniCal } from "./AddSheet";
+import MiniCal from "./MiniCal";
 import { fromKey, keyOf, todayKey } from "@/lib/format";
 import { useDuo } from "./DuoProvider";
 

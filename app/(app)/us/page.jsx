@@ -11,6 +11,7 @@ import { buildRecap } from "@/lib/recap";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { signOutClean } from "@/lib/session";
 import { copy } from "@/lib/copy";
+import AccountForm, { acctEmoji } from "@/components/AccountForm";
 
 export default function UsPage() {
   const { supabase, couple, me, partner, tz, categories } = useDuo();
@@ -333,6 +334,7 @@ function Settings() {
         {!partner && <div className="settings-row"><span className="k">your person</span><button className="link-btn" onClick={() => router.push("/waiting")}>invite them →</button></div>}
       </div>
       <Categories categories={categories} />
+      <Accounts />
       <div className="settings-card">
         <h4>Account</h4>
         <div className="settings-row"><span className="k">this device</span><button className="link-btn" onClick={signOut}>sign out</button></div>
@@ -342,6 +344,46 @@ function Settings() {
           {armed === "delete" && <div className="kind-msg" style={{ flexBasis: "100%" }}>{copy.deleteWarn}</div>}</div>
       </div>
     </section>
+  );
+}
+
+/* cards & accounts — your own "paid with" choices. Add, rename, archive; archived ones keep their name on old entries. */
+function Accounts() {
+  const { supabase, me, partner, accounts, myAccounts, accountsReady, reload, toast } = useDuo();
+  const [open, setOpen] = useState(false);
+  if (!accountsReady) return null;
+  const gone = accounts.filter((a) => a.owner_id === me.id && a.archived);
+  const theirs = partner ? accounts.filter((a) => a.owner_id === partner.id && !a.archived) : [];
+  const write = async (q, what) => {
+    const { error } = await q;
+    if (error) toast(error.code === "23505" ? "you already have one with that name 💛" : `couldn't ${what} — ${error.message}`);
+    await reload();
+  };
+  return (
+    <div className="settings-card" id="accounts">
+      <h4>Cards & accounts 💳 <button className="link-btn" style={{ marginLeft: 8 }} onClick={() => setOpen(!open)}>{open ? "done ✓" : "edit"}</button></h4>
+      <p className="tiny" style={{ margin: "0 0 10px" }}>What you pay with. These are the "paid with" choices in your ＋ sheet — only you can pick or change yours.</p>
+      {!open ? (
+        <div className="chip-row">
+          {myAccounts.map((a) => <span key={a.id} className="chip">{acctEmoji(a)} {a.name}</span>)}
+          {!myAccounts.length && <span className="tiny" style={{ margin: 0 }}>none yet — tap edit to add one</span>}
+        </div>
+      ) : (
+        <>
+          {myAccounts.map((a) => (
+            <div className="settings-row" key={a.id} style={{ gap: 6 }}>
+              <span aria-hidden="true" style={{ width: 30, textAlign: "center" }}>{acctEmoji(a)}</span>
+              <input className="note-input" style={{ flex: 1, marginBottom: 0 }} defaultValue={a.name} maxLength={24} aria-label={`name of ${a.name}`}
+                onBlur={(e) => { const v = e.target.value.trim().replace(/\s+/g, " "); if (!v) { e.target.value = a.name; return; } if (v !== a.name) write(supabase.from("accounts").update({ name: v }).eq("id", a.id), "rename it"); }} />
+              <button className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={() => write(supabase.from("accounts").update({ archived: true }).eq("id", a.id), "archive it")}>archive</button>
+            </div>
+          ))}
+          <AccountForm />
+          {gone.length > 0 && <div className="tiny">archived (old entries keep the name): {gone.map((a) => <button key={a.id} className="link-btn" onClick={() => write(supabase.from("accounts").update({ archived: false }).eq("id", a.id), "bring it back")}>{acctEmoji(a)} {a.name} ↺</button>)}</div>}
+        </>
+      )}
+      {theirs.length > 0 && <div className="tiny">{partner.display_name}'s: {theirs.map((a) => `${acctEmoji(a)} ${a.name}`).join(" · ")}</div>}
+    </div>
   );
 }
 

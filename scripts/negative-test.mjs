@@ -18,7 +18,7 @@ async function userClient(email) {
   if (e2) throw e2;
   return c;
 }
-const TABLES = ["couples", "profiles", "invites", "categories", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions", "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "recaps"];
+const TABLES = ["couples", "profiles", "invites", "categories", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions", "bucket_items", "notes", "list_items", "facts", "calendar_marks", "accounts", "cycles", "cycle_logs", "recaps"];
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✓ " : "  ✗ ") + msg); if (!ok) fails++; };
 
@@ -111,6 +111,41 @@ const { data: streaks, error: stErr } = await A.rpc("checkin_streaks"); check(!s
 const { data: cFactsOnce } = await C.from("facts").select("id"); const nFacts = cFactsOnce.length;
 await admin.rpc("seed_person_facts", { p_couple: cDuo.couple_id, p_profile: cId }); // service role may re-seed; the function must no-op
 const { data: cFactsTwice } = await C.from("facts").select("id"); check(cFactsTwice.length === nFacts, "seed_person_facts is idempotent");
+
+console.log("payment methods (money plan, step 1)");
+const { data: accAll } = await A.from("accounts").select("*");
+const aCash = accAll?.find((x) => x.owner_id === aId && x.kind === "cash"), bCash = accAll?.find((x) => x.owner_id === bId && x.kind === "cash");
+check(!!aCash && !!bCash && accAll.length === 2, `starting and joining a Duo each made a Cash (${accAll?.length} methods)`);
+const { data: aCard, error: aCardErr } = await A.from("accounts").insert({ couple_id: cid, owner_id: aId, name: "Bank One", kind: "card" }).select().single();
+check(!aCardErr && !!aCard, "A adds a card of their own" + (aCardErr ? " — " + aCardErr.message : ""));
+const { error: dupErr } = await A.from("accounts").insert({ couple_id: cid, owner_id: aId, name: "  bank one ", kind: "card" });
+check(dupErr?.code === "23505", "the same name twice is rejected");
+const { error: forgeErr } = await B.from("accounts").insert({ couple_id: cid, owner_id: aId, name: "Forged", kind: "card" });
+check(!!forgeErr, "B cannot create a method in A's name");
+const { data: bRen } = await B.from("accounts").update({ name: "Hijacked" }).eq("id", aCard.id).select();
+check(!bRen?.length, "B cannot rename A's card");
+const { data: bArch } = await B.from("accounts").update({ archived: true }).eq("id", aCard.id).select();
+check(!bArch?.length, "B cannot archive A's card");
+const { data: bDel } = await B.from("accounts").delete().eq("id", aCard.id).select();
+const { data: aDel } = await A.from("accounts").delete().eq("id", aCard.id).select();
+check(!bDel?.length && !aDel?.length, "nobody can delete a method (archive only)");
+const { error: tagOwn } = await A.from("entries").insert({ couple_id: cid, user_id: aId, kind: "expense", amount: 70, category_id: cats[0].id, account_id: aCard.id });
+check(!tagOwn, "A tags an expense with their own card" + (tagOwn ? " — " + tagOwn.message : ""));
+const { error: tagTheirs } = await B.from("entries").insert({ couple_id: cid, user_id: bId, kind: "expense", amount: 71, category_id: cats[0].id, account_id: aCard.id });
+check(!!tagTheirs, "B cannot tag an expense with A's card");
+const { data: bOwnEntry } = await B.from("entries").insert({ couple_id: cid, user_id: bId, kind: "expense", amount: 72, category_id: cats[0].id, account_id: bCash.id }).select().single();
+const { data: bRetag } = await B.from("entries").update({ account_id: aCard.id }).eq("id", bOwnEntry.id).select();
+check(!bRetag?.length, "B cannot move their own expense onto A's card");
+const { error: tagForeign } = await C.from("entries").insert({ couple_id: cDuo.couple_id, user_id: cId, kind: "expense", amount: 1, account_id: aCard.id });
+check(!!tagForeign, "C cannot tag an expense with a card from another Duo");
+const { data: cSees } = await C.from("accounts").select("id").in("id", [aCard.id, aCash.id, bCash.id]);
+check(!cSees?.length, "C sees none of A+B's methods");
+const { data: bSees } = await B.from("accounts").select("id").eq("id", aCard.id);
+check(bSees?.length === 1, "B can read A's card (the feed shows its name)");
+// leaving archives your methods in the Duo you left; the entry keeps pointing at the (archived) card
+await C.rpc("leave_couple");
+const { data: cAfter } = await admin.from("accounts").select("archived").eq("owner_id", cId);
+check(!cAfter?.length || cAfter.every((x) => x.archived), "leaving a Duo retires your methods there (or removes them with the Duo)");
 
 console.log(fails ? `\n${fails} FAILED` : "\nall good — a third account sees nothing 💛");
 // cleanup

@@ -44,13 +44,14 @@ for (const [who, email, vp] of [["zain-mobile", "a@duo.test", { width: 390, heig
     const body = (await page.textContent("body")) || "";
     if (/Application error|Unhandled Runtime|Something went wrong/i.test(body)) { console.log(`  ✗ ${p} shows an error page`); problems++; } else console.log(`  ✓ ${p}`);
   }
-  // add sheet interaction (mobile): FAB → 500 → first chip → save → feed shows Rs 500
+  // add sheet interaction (mobile): FAB → 500 → "what was it?" → first category → note → save → feed shows it
   if (vp.isMobile) {
     await page.goto(BASE + "/today"); await page.waitForLoadState("networkidle");
     await page.click("#fab"); await page.waitForTimeout(400);
     await page.screenshot({ path: `${OUT}/${who}_addsheet.png` });
-    for (const k of ["5", "0", "0"]) await page.click(`.pad button:has-text("${k}")`);
-    await page.click(".chip-row .chip >> nth=0"); await page.fill("#sheet input.note-input, .sheet.show input.note-input", "ui-check chai");
+    for (const k of ["5", "0", "0"]) await page.locator(".sheet.show .keys button", { hasText: new RegExp(`^${k}$`) }).click();
+    await page.click(".sheet.show .save-btn"); await page.click(".sheet.show .tile >> nth=0"); // "what was it? →" then a category
+    await page.click(".sheet.show .say-note"); await page.fill(".sheet.show .say-notebox input", "ui-check chai"); await page.keyboard.press("Enter");
     await page.click(".sheet.show .save-btn"); await page.waitForURL("**/feed"); await page.waitForTimeout(1200);
     const ok = (await page.textContent("body")).includes("ui-check chai");
     console.log(ok ? "  ✓ add sheet → feed shows the new entry" : "  ✗ new entry not in feed"); if (!ok) problems++;

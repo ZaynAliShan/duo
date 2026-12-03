@@ -8,7 +8,8 @@ Every couple is one `couples` row. Every person is one `profiles` row (created a
 | `couples` | together-since, anniversary, timezone (what "today" means) | either member |
 | `invites` | 6-letter codes, 7-day expiry, single use | nobody directly — `create_couple()`, `create_invite()`, `redeem_invite(code)` |
 | `categories` | Food, Groceries… + optional `monthly_cap` (soft caps); `archived` instead of delete | either |
-| `entries` | the feed — expenses and moments in one table (`kind`) | anyone reads; you edit/delete only your own |
+| `accounts` | each person's own payment methods ("paid with"): `kind` is `cash` or `card`. A Cash is made for everyone when they start or join a Duo; every card or bank account is created by its owner — no bank names live in code | both partners read; **only the owner** adds, renames or archives. Never deleted (old entries keep the name); leaving a Duo archives yours there |
+| `entries` | the feed — expenses and moments in one table (`kind`); `account_id` = which of *your* methods paid (null = not tagged) | anyone reads; you edit/delete only your own, and can only tag an entry with a method you own (`own_account()`) |
 | `hearts` | 💛 taps on entries | add/remove your own |
 | `pings` | "thinking of you" | send as yourself |
 | `checkins` | daily photo + mood + one line | your own (editable, **never deletable** — posting is what reveals your partner, so a post can't be taken back); reveal is scoped to the *current* couple |
@@ -39,3 +40,6 @@ All couple tables are in the `supabase_realtime` publication with **REPLICA IDEN
 - `list_items.added_by`, `bucket_items.added_by`, `calendar_marks.created_by` must be your own uid on insert.
 - Internal helper functions aren't anon-callable; `shares_cycle` only answers within your own couple.
 - Known, accepted: `recaps.payload` is client-computed and client-writable (couple-internal cache, no cross-couple surface).
+
+## Money plan (from 2026-12-03, `plan-wife-requirements.md`)
+- Step 1 — `20261203000000_accounts.sql`: `accounts`, `entries.account_id`, `own_account()`, and a trigger on `profiles.couple_id` (`profile_couple_changed`) that creates Cash on joining and archives your methods on leaving, so the lifecycle RPCs themselves are unchanged.

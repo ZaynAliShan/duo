@@ -7,7 +7,7 @@ import { fmt, relTime } from "@/lib/format";
 
 /** One instagram-style post — expense or moment — with the 💛 heart. */
 export default function FeedPost({ entry: x, hearts = [], fresh, onEdit }) {
-  const { supabase, me, partner, who, categories, couple, nameOf } = useDuo();
+  const { supabase, me, partner, who, categories, couple, nameOf, accountOf } = useDuo();
   const cls = who(x.user_id);
   const mine = x.user_id === me.id;
   const cat = categories.find((c) => c.id === x.category_id);
@@ -49,7 +49,7 @@ export default function FeedPost({ entry: x, hearts = [], fresh, onEdit }) {
         <div className="ig-media" style={{ background: `linear-gradient(150deg, ${c.color}, var(--card))` }}>
           <span className="ig-emoji">{c.emoji}</span>
           {isMoment ? <span className="ig-tag">{x.moment_tag || "a moment"}</span>
-            : <><span className="ig-amt">{fmt(x.amount)}</span><span className="ig-tag">{c.name}</span></>}
+            : <><span className="ig-amt">{fmt(x.amount)}</span><span className="ig-tag">{c.name}{accountOf(x.account_id) ? ` · ${accountOf(x.account_id).name}` : ""}</span></>}
         </div>
       )}
       <div className="ig-actions">
