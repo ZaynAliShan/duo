@@ -108,6 +108,15 @@ try {
   check(acc2?.statement_format === "faysal", "the card now knows it takes Faysal statements");
   check((await z.locator(".wcard.front .wc-big").innerText()).includes("1,600"), "the wallet follows the bank: about Rs 1,600");
   check((await z.locator(".wu-sts").innerText()).includes("statement"), "the statement is listed under the card");
+  // the latest 3 on the card: your cafe stays one line, now the bank's (set_bank_names), and every line says bank
+  const { data: hn } = await admin.from("entries").select("bank_name").eq("id", hand.id).single();
+  check(hn?.bank_name === "Green Leaf Cafe", "your matched cafe keeps the bank's name for it");
+  const latest = await z.locator(".wcard.front .wl").allInnerTexts();
+  check(latest.length === 3 && latest.every((t) => t.includes("bank")), "the card shows its 3 newest lines, all from the bank now: " + latest.map((t) => t.split("\n")[0]).join(" · "));
+  await z.locator(".wcard.front .wl-all").click(); await z.waitForTimeout(1500);
+  const all = await z.locator(".sheet.show .wl").allInnerTexts();
+  check(all.filter((t) => t.includes("Green Leaf Cafe")).length === 1 && all.filter((t) => t.includes("1,220")).length === 1, "See all: the cafe is there once, by the bank's name");
+  await z.keyboard.press("Escape"); await z.waitForTimeout(400);
   await z.screenshot({ path: `${OUT}/after.png` });
 
   console.log("Feed");

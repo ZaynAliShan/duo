@@ -149,6 +149,9 @@ describe("the review", () => {
   it("matches what you logged (with its fee, a day off, onto this card)", () => {
     expect(rv.matched).toHaveLength(1);
     expect(rv.matched[0]).toMatchObject({ table: "entries", id: "e1", moves: true });
+    // the bank's name for it travels with the payload, for set_bank_names() after the statement is saved
+    const p = payloadOf(st, rv, {}, { acct, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "other", accounts: myAccounts });
+    expect(p.names).toEqual([{ table: "entries", id: "e1", name: "Green Leaf Cafe" }]);
   });
   it("starts each new line as what it most likely is", () => {
     const byName = Object.fromEntries(rv.items.map((x) => [x.name, x.start.t]));
@@ -195,6 +198,7 @@ describe("the review", () => {
       expect(bankAmount(cafe)).toBe(1220);
       expect(p.matched).toEqual([{ table: "entries", id: "n1", amount: 1220 }]);
       expect(p.entries).toEqual([]);
+      expect(p.names).toEqual([{ table: "entries", id: "n1", name: "Green Leaf Cafe" }]); // the Wallet shows the bank's name for it
       expect(settle(r, { [cafe.key]: { t: "same" } }).same).toEqual([cafe]);
     });
     it("no: it's an ordinary new line again", () => {

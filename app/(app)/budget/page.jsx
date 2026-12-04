@@ -165,6 +165,8 @@ function Plans({ d, today, view, setView, refresh }) {
               {per != null && <> · about {fmt(per)} a day for everyday things</>}
             </p>
           )}
+          {/* what came into this card the month before (Zain, 5 Dec): income on it + money moved in from your other cards */}
+          {card.kind !== "cash" && cameLast?.total > 0 && <p className="bud-came">⬇ <b>{fmt(cameLast.total)}</b> came into this card in {monthName(shiftMonth(view, -1))}{tracked && <> · <Link href="/accounts" className="link-btn">Wallet ›</Link></>}</p>}
           {mineUt.length > 0 && <button className="bud-untag" onClick={() => setSheet({ t: "tag" })}>🏷 <b>{fmt(mineUt.reduce((s, e) => s + Number(e.amount), 0))}</b> you spent this month has no card — tap to tag {mineUt.length === 1 ? "it" : "them"}</button>}
           {!mineUt.length && theirsUt.length > 0 && <p className="bud-untag quiet">🏷 {fmt(theirsUt.reduce((s, e) => s + Number(e.amount), 0))} of {nameOf(theirsUt[0].user_id)}'s spending this month has no card yet — only they can tag it</p>}
 

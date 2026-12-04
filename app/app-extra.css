@@ -896,6 +896,8 @@ button.st-it{cursor:pointer;}
 .bud-sent .say-w .num{font-size:24px;}
 .bud-stat{font-size:13.5px;font-weight:700;color:var(--ink-soft);margin:2px 2px 0;}
 .bud-stat b{color:var(--ink);font-variant-numeric:tabular-nums;}
+.bud-came{font-size:13.5px;font-weight:700;color:var(--ink-soft);margin:4px 2px 0;}
+.bud-came b{color:var(--him-text);font-variant-numeric:tabular-nums;}
 .bud-ov{color:var(--bud-ov);}
 .bud-from{font-size:13.5px;font-weight:700;color:var(--ink-soft);margin:6px 2px 0;}
 .bud-from .say-w{font-family:var(--round);font-weight:800;font-size:13.5px;min-height:32px;}
@@ -977,3 +979,89 @@ button.st-it{cursor:pointer;}
 .acc-sum.acc-office{margin-top:-8px;}
 .acc-sum.acc-office .v{font-size:16px;color:var(--ink-soft);}
 .acc-sum .k{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+
+/* ── Wallet: the latest 3 on the card in front, each a piece of smoky glass ─────────────────────────────────────
+   Zain's settings (5 Dec, ../duo-wallet-smoky.html): darkness 25%, frost 40px, shine 42%, glow 40%.
+   The card is a div now: a hit button underneath brings it to the front, and the lines on it are buttons of their own. */
+.wcard.front{height:auto;flex-basis:auto;min-height:162px;}
+@media (min-width:900px){.wcard.front{min-height:180px;}}
+.wc-hit{position:absolute;inset:0;z-index:0;border:none;background:none;padding:0;margin:0;cursor:pointer;border-radius:inherit;-webkit-tap-highlight-color:transparent;}
+.wc-hit:focus-visible{outline:3px solid var(--butter-deep);outline-offset:-3px;}
+.wcard .wc-h,.wcard .wc-big,.wcard .wc-wk{pointer-events:none;}
+.wl-face{position:relative;z-index:2;margin:12px -6px 0;isolation:isolate;--smoke:.25;--gc1:#FFE3B0;--gc2:#F2BE4A;}
+.w-teal .wl-face{--gc1:#6FF0DD;--gc2:#2FC5B8;}
+.w-blue .wl-face{--gc1:#8DBBFF;--gc2:#4C8DFF;}
+.w-silver .wl-face{--gc1:#FF6A5E;--gc2:#FFB0A8;}
+/* a card in your own colour (no bank look) is light: the glass is darker there so white text still reads */
+.wcard:not(.w-teal):not(.w-blue):not(.w-silver) .wl-face{--smoke:.55;--gc1:color-mix(in srgb,var(--c) 60%,#fff);--gc2:var(--c);}
+/* the glow behind the glass: a soft light in the card's own colour, so the frost has something to blur */
+.wl-face::before{content:"";position:absolute;left:-12px;right:-12px;top:-30px;bottom:-10px;z-index:-1;pointer-events:none;opacity:.4;
+  background:radial-gradient(42% 46% at 22% 40%,var(--gc1),transparent 70%),radial-gradient(38% 44% at 78% 72%,var(--gc2),transparent 70%);}
+.wl{position:relative;display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:0 0 7px;padding:7px 11px;border:none;border-radius:16px;text-align:left;cursor:pointer;color:#fff;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  background:rgba(8,12,16,var(--smoke,.25));-webkit-backdrop-filter:blur(40px) saturate(170%);backdrop-filter:blur(40px) saturate(170%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 .5px rgba(255,255,255,.25),0 6px 18px rgba(0,0,0,.10);-webkit-tap-highlight-color:transparent;}
+.wl::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(112deg,rgba(255,255,255,.15) 0%,transparent 42%,transparent 70%,rgba(255,255,255,.09) 100%);}
+.wl > *{position:relative;}
+.wl:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+@media (hover:hover){.wl:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 0 0 .5px rgba(255,255,255,.4),0 8px 20px rgba(0,0,0,.14);}}
+.wl-ic{width:32px;height:32px;flex:0 0 32px;border-radius:50%;display:grid;place-items:center;font-size:15px;background:rgba(255,255,255,.88);box-shadow:inset 0 1px 0 #fff,0 1px 3px rgba(0,0,0,.18);}
+.wl-t{flex:1;min-width:0;}
+.wl-nm{display:block;font-weight:600;font-size:14.5px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.wl-sb{display:block;font-weight:500;font-size:12px;color:rgba(255,255,255,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.wl-tag{font-weight:600;}
+.wl-tag::after{content:"\00a0·\00a0";color:rgba(255,255,255,.9);font-weight:500;}
+.wl-tag.you{color:#FFD97A;}
+.wl-tag.bank{color:#D6DEFF;}
+.wl-amt{font-weight:600;font-size:14.5px;letter-spacing:-.01em;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.wl-amt.in{color:#C5F7DC;}
+.wl-ff{display:flex;justify-content:flex-end;padding:0 0 2px;}
+.wl-all{position:relative;border:none;cursor:pointer;color:#fff;font:600 13px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:6px 14px;border-radius:999px;
+  background:rgba(8,12,16,var(--smoke,.25));-webkit-backdrop-filter:blur(40px);backdrop-filter:blur(40px);box-shadow:inset 0 1px 0 rgba(255,255,255,.42),inset 0 0 0 .5px rgba(255,255,255,.25);}
+.wl-all::after{content:"";position:absolute;inset:-8px -4px;} /* a 44 px target around a small pill */
+.wl-all:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+.wl-none{position:relative;font-size:12.5px;font-weight:700;opacity:.92;padding:4px 6px 2px;margin:0;}
+@media (prefers-reduced-transparency: reduce){.wl,.wl-all{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(8,12,16,.6);}}
+@media (min-width:900px){.wl-face{margin:14px -4px 0;}}
+/* the line's sheet and "See all" */
+.wl-big{font-size:30px;font-weight:900;margin:2px 0 6px;font-variant-numeric:tabular-nums;}
+.wl-big.in{color:var(--him-text);}
+.wl-kv{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;font-weight:700;color:var(--ink-soft);padding:8px 0;border-bottom:1px dashed var(--line);}
+.wl-kv b{color:var(--ink);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.wl-why{margin:12px 0 0;background:var(--chip);border-radius:14px;padding:10px 12px;font-size:13.5px;font-weight:700;color:var(--ink-soft);}
+.wl-acts{display:flex;gap:10px;margin-top:14px;}
+.wl-acts > *{flex:1;}
+.wl-tot{font-size:13px;font-weight:700;color:var(--ink-soft);margin:2px 0 10px;}
+.wl-tot b{color:var(--ink);} .wl-tot b.in{color:var(--him-text);}
+.wl-list{border-radius:20px;padding:6px 10px 2px;max-height:min(56vh,520px);overflow-y:auto;--smoke:.25;
+  background:linear-gradient(150deg,#5B4535,#3E2F24);}
+.wl-list.w-teal{background:linear-gradient(115deg,#0A4A5E 0%,#0E6574 40%,#168A8C 75%,#22A6A0 100%);}
+.wl-list.w-blue{background:linear-gradient(160deg,#0B3FA8 0%,#1257C7 50%,#1A6BDA 100%);}
+.wl-list.w-silver{background:linear-gradient(165deg,#FBFBFB 0%,#EDEDED 45%,#D8D8D8 100%);}
+.wl-list:not(.w-teal):not(.w-blue):not(.w-silver){--smoke:.35;}
+.wl-day h5{margin:8px 4px 6px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.92);}
+.wl-list.w-silver .wl-day h5{color:#3A3A3A;}
+/* the line's popup — version A of ../duo-wallet-line-popup-options.html: one sentence and a two-step track */
+.lp-head{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding-top:4px;}
+.lp-ic{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font-size:26px;background:#fff;box-shadow:inset 0 1px 0 #fff,0 2px 8px rgba(0,0,0,.14);}
+.lp-nm{font-size:19px;font-weight:900;line-height:1.2;max-width:100%;overflow-wrap:anywhere;}
+.lp-amt{font-size:38px;font-weight:900;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
+.lp-amt.in{color:var(--him-text);}
+.lp-say{margin:12px 0 0;font-size:15px;font-weight:700;color:var(--ink-soft);text-align:center;line-height:1.5;}
+.lp-say b{color:var(--ink);}
+.lp-pills{text-align:center;margin:6px 0 0;}
+.lp-pill{display:inline-flex;align-items:center;gap:5px;background:var(--chip);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:800;color:var(--ink);}
+.lp-track{display:flex;align-items:flex-start;margin-top:16px;}
+.lp-step{display:flex;flex-direction:column;align-items:center;gap:4px;flex:0 0 auto;max-width:44%;text-align:center;}
+.lp-step small{font-size:12.5px;font-weight:800;color:var(--ink-soft);line-height:1.3;}
+.lp-step small b{color:var(--ink);}
+.lp-dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:900;border:2px solid var(--line);background:var(--card);color:var(--ink-soft);}
+.lp-dot.done{background:var(--sage-deep,#2E7D57);border-color:var(--sage-deep,#2E7D57);color:#fff;}
+.lp-dot.skip{border-style:dashed;}
+.lp-rail{flex:1;height:3px;border-radius:2px;background:var(--line);margin:12px 6px 0;}
+.lp-rail.done{background:var(--sage-deep,#2E7D57);}
+.lp-btns{display:flex;gap:10px;margin-top:18px;}
+.lp-btns > *{flex:1;margin:0;}
+.lp-done{border:none;border-radius:18px;background:var(--chip);color:var(--ink);font-weight:900;font-size:15px;min-height:48px;cursor:pointer;}
+.lp-when{white-space:nowrap;}

@@ -88,7 +88,8 @@ try {
   check(shape, "sentence, keys and button all fit on the phone");
   await z.locator(".sheet.show .save-btn").click(); await z.waitForTimeout(1200);
   check(Math.abs(await sumText(z) - 107502) <= 1, "the total grows by the income (" + await sumText(z) + ")");
-  check((await z.locator(".w-under").innerText()).includes("Freelance"), "the income shows under the card");
+  check((await z.locator(".wcard.front .wl").first().innerText()).includes("Freelance"), "the income is the newest line on the card");
+  check(await z.locator(".wcard.front .wl-tag.you").count() >= 1, "…marked as logged by you");
   check((await z.locator(".acc-flow").innerText()).includes("came in"), "the month's flow now has money in");
 
   console.log("move money");
@@ -101,8 +102,14 @@ try {
   check(mvRow?.kind === "cash_out" && mvRow?.to_account === zCash.id && Number(mvRow.amount) === 500, "a move to your Cash is saved as cash taken out");
   check(Math.abs(await sumText(z) - 107002) <= 1, "the card's balance drops by the move (" + await sumText(z) + ")");
   check((await z.locator(".acc-flow").innerText()).includes("Cash taken out"), "cash taken out shows in the flow");
-  // edit it from the panel, then remove it
-  await z.locator(".wu-ev.tap", { hasText: "Cash" }).click(); await z.waitForTimeout(400);
+  // the latest 3 on the card: the move is on top, newest first; open it, then edit it, then remove it
+  check((await z.locator(".wcard.front .wl").first().innerText()).includes("Cash taken out"), "the move is now the newest line on the card");
+  check(await z.locator(".wcard.front .wl").count() <= 3, "the card shows at most 3 lines");
+  const glass = await z.evaluate(() => { const s = getComputedStyle(document.querySelector(".wcard.front .wl")); return (s.backdropFilter || s.webkitBackdropFilter || "").includes("blur(40px)"); });
+  check(glass, "each line is smoky glass (frost 40px)");
+  await z.locator(".wcard.front .wl", { hasText: "Cash" }).click(); await z.waitForTimeout(400);
+  check((await z.locator(".sheet.show .lp-track").innerText()).includes("by you") && (await z.locator(".sheet.show .lp-track").innerText()).includes("not yet"), "tapping a line shows its track: logged by you, not on a statement yet");
+  await z.locator(".sheet.show .save-btn", { hasText: "edit" }).click(); await z.waitForTimeout(500);
   check(await z.locator(".sheet.show .ms-remove").count() === 1, "tapping a move opens it to edit, with remove");
   await z.locator(".sheet.show .ms-remove").click(); await z.locator(".sheet.show .ms-remove").click(); await z.waitForTimeout(1200);
   check(Math.abs(await sumText(z) - 107502) <= 1, "removing the move puts the money back (" + await sumText(z) + ")");
@@ -137,7 +144,14 @@ try {
   check(await h.locator(".acc-btns").count() === 0 && await h.locator(".chipbtn").count() === 0, "no income, move or bank buttons for the partner");
   check((await h.locator(".of-whose").innerText()).includes("keeps these up to date"), "one line says whose it is");
   await h.locator(".wcard:not(.front)").first().click({ position: { x: 60, y: 20 } }); await h.waitForTimeout(900);
-  check(await h.locator(".wu-ev.tap").count() === 0, "her rows aren't editable");
+  check(await h.locator(".wcard.front .wl").count() >= 1, "she sees the card's latest lines");
+  check((await h.locator(".wcard.front .wl").first().innerText()).includes("bank") || (await h.locator(".wcard.front .wl-tag.you").first().innerText()).includes("✎"), "…each marked bank or who logged it");
+  await h.locator(".wcard.front .wl").first().click(); await h.waitForTimeout(500);
+  check(await h.locator(".sheet.show .save-btn").count() === 0, "she can open a line but not edit it");
+  await h.keyboard.press("Escape"); await h.waitForTimeout(400);
+  await h.locator(".wcard.front .wl-all").click(); await h.waitForTimeout(1500);
+  check(await h.locator(".sheet.show .wl-day").count() >= 1, "See all lists the card by day");
+  await h.keyboard.press("Escape"); await h.waitForTimeout(400);
   await h.goto(BASE + "/today"); await h.waitForLoadState("networkidle"); await h.waitForTimeout(1500);
   check(await h.locator(".acc-tile").count() === 1 && await h.locator(".acc-tile-due").count() === 0, "her Today shows the tile, without the reminder");
   await hc.close();

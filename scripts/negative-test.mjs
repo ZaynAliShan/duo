@@ -302,6 +302,19 @@ console.log("statements read from a file (money plan, step 5)");
   const { data: rulesB } = await B.from("merchant_rules").select("id");
   const { data: rulesA } = await A.from("merchant_rules").select("pattern");
   check(!rulesB?.length && rulesA?.length === 1, "remembered answers are A's alone");
+  // the bank's name for a matched row (the Wallet's latest lines, migration 20261210000000) — only yours, only on that statement
+  if (!(await A.from("entries").select("bank_name").limit(1)).error) {
+    const names = [{ table: "entries", id: aExp2.id, name: "MADE UP SHOP" }];
+    const { data: bN } = await B.rpc("set_bank_names", { p_statement: stId, p_names: names });
+    const { data: cN } = await C.rpc("set_bank_names", { p_statement: stId, p_names: names });
+    const { data: nameStill } = await A.from("entries").select("bank_name").eq("id", aExp2.id).single();
+    check(!bN && !cN && nameStill?.bank_name == null, "B and C cannot put a bank name on A's matched entry");
+    const { data: wrongSt } = await A.rpc("set_bank_names", { p_statement: crypto.randomUUID(), p_names: names });
+    check(wrongSt === 0, "a bank name only goes on a row that's on that statement");
+    const { data: aN } = await A.rpc("set_bank_names", { p_statement: stId, p_names: [...names, { table: "entries", id: bEntryMatch.id, name: "NOT YOURS" }] });
+    const [{ data: named }, { data: bRow }] = await Promise.all([A.from("entries").select("bank_name").eq("id", aExp2.id).single(), B.from("entries").select("bank_name").eq("id", bEntryMatch.id).single()]);
+    check(aN === 1 && named?.bank_name === "MADE UP SHOP" && bRow?.bank_name == null, "A names their own matched entry, and nobody else's");
+  } else console.log("  (bank names: migration 20261210000000 not applied — skipped)");
   const { error: bRemove } = await B.rpc("remove_statement", { p_id: stId });
   const { data: stStill } = await A.from("statements").select("id").eq("id", stId);
   check(!!bRemove && stStill?.length === 1, "B cannot remove A's statement");

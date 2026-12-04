@@ -138,9 +138,12 @@ function Review({ acct, draft, setDraft }) {
     setBusy(true);
     const other = categories.find((c) => /^other$/i.test(c.name) && !c.archived)?.id || null;
     const p = payloadOf(st, review, answers, { acct, bank: draft.bank, noonOf: (d) => coupleNoonISO(d, tz), otherCat: other, accounts: myAccounts });
-    const { error } = await supabase.rpc("apply_statement", { p });
+    const { names, ...payload } = p;
+    const { data: stId, error } = await supabase.rpc("apply_statement", { p: payload });
+    if (error) { setBusy(false); toast(/already added/.test(error.message) ? "you've already added this statement 💛" : "that didn't save — nothing was changed. " + error.message); return; }
+    // the bank's names for what it matched (the Wallet's latest lines). Only names: if this fails, the statement is still in.
+    if (stId && names?.length) await supabase.rpc("set_bank_names", { p_statement: stId, p_names: names });
     setBusy(false);
-    if (error) { toast(/already added/.test(error.message) ? "you've already added this statement 💛" : "that didn't save — nothing was changed. " + error.message); return; }
     setDraft(null);
     toast(`${month} statement added — ${acct.name} follows the bank 💛`);
     router.push("/accounts");

@@ -5,8 +5,12 @@ import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import { acctEmoji } from "@/components/AccountForm";
 import { IncomeSheet, MoveSheet, BankSheet, CardSheet, WALLET_COLORS } from "@/components/MoneySheets";
 import StatementUpload from "@/components/StatementUpload";
-import { fetchMoney, trackedOf } from "@/lib/queries/money";
-import { balanceOf, flowOf, nextCheckOf, checkDue, shortDay } from "@/lib/balance";
+import Sheet from "@/components/Sheet";
+import EntryEditSheet from "@/components/EntryEditSheet";
+import OfficeEditSheet from "@/components/OfficeEditSheet";
+import { fetchMoney, fetchLatest, fetchCardRows, trackedOf } from "@/lib/queries/money";
+import { linesOn, byDay } from "@/lib/latest";
+import { balanceOf, flowOf, nextCheckOf, checkDue, shortDay, shiftDay } from "@/lib/balance";
 import { officeFmt } from "@/lib/office";
 import { fmt, todayKey, fromKey } from "@/lib/format";
 import { walletNames } from "@/lib/nav";
@@ -26,6 +30,11 @@ export default function AccountsPage() {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchMoney(supabase, couple, tracked, { tz, month, officeReady });
   }, [key, month, moneyReady, officeReady]);
+  // the newest few rows on each card, for the 3 lines on the card in front (lib/latest.js)
+  const [lat] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
+    if (!couple || !moneyReady || !tracked.length) return null;
+    return fetchLatest(supabase, couple, tracked, { tz, officeReady });
+  }, [key, moneyReady, officeReady]);
   const [setup, setSetup] = useState(false);
 
   const owners = [...new Set(tracked.map((a) => a.owner_id))];
@@ -47,7 +56,7 @@ export default function AccountsPage() {
   }
   if (!d) return (<><h2 className="pane-title">{title}</h2>
     {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <div className="scrap-empty" aria-live="polite">opening the wallet… 💛</div>}</>);
-  return <Wallet d={d} tracked={tracked} today={today} month={month} title={title} owners={owners} error={error} refresh={refresh} />;
+  return <Wallet d={d} lat={lat} tracked={tracked} today={today} month={month} title={title} owners={owners} error={error} refresh={refresh} />;
 }
 
 /** The page's name. Its one owner can tap it and call it something else ("His Income Stream"); empty goes back to "<name>'s money". */
@@ -69,10 +78,13 @@ function Title({ title, canRename }) {
   return <h2 className="pane-title"><button type="button" className="acc-title" aria-label={`${title} — rename this page`} onClick={() => setEdit(me.wallet_name || "")}>{title}</button></h2>;
 }
 
-function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
-  const { me, myAccounts, nameOf, accountOf } = useDuo();
+function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }) {
+  const { me, myAccounts, nameOf, accountOf, categories } = useDuo();
   const [frontId, setFrontId] = useState(null);
-  const [sheet, setSheet] = useState(null); // { kind: income | move | bank | card, row?, acct? }
+  const [sheet, setSheet] = useState(null); // { kind: income | move | bank | card | line | all | entry | office, row?, acct?, line? }
+  // each card's transactions as lines, newest first (lib/latest.js): the card in front shows 3
+  const lineOpts = useMemo(() => ({ catOf: (id) => categories.find((c) => c.id === id) || null, accountOf, emojiOf: acctEmoji }), [categories, accountOf]);
+  const lines = useMemo(() => (lat ? Object.fromEntries(tracked.map((a) => [a.id, lat[a.id] ? linesOn(a, lat[a.id], lineOpts) : []])) : null), [lat, tracked, lineOpts]);
   const front = tracked.find((a) => a.id === frontId) || tracked[0];
   const bals = useMemo(() => Object.fromEntries(tracked.map((a) => [a.id, balanceOf(a, d)])), [d, tracked]);
   // office money isn't all yours: an account marked "holds office money" stays out of the total and gets its own line
@@ -114,30 +126,13 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
           : [{ transform: `translateY(${dy}px)` }, { transform: "none" }];
       el.animate(kf, { duration: 720, easing: ease });
       const fade = (sel, a, z) => el.querySelector(sel)?.animate([{ opacity: a }, { opacity: z }], { duration: 260, easing: "ease-out" });
-      if (id === f.to) { fade(".wc-amt", 1, 0); fade(".wc-lbl", 0, 0.75); el.querySelector(".wc-big")?.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: 120, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }); }
+      if (id === f.to) { fade(".wc-amt", 1, 0); fade(".wc-lbl", 0, 0.75);
+        el.querySelector(".wl-face")?.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 220, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }); el.querySelector(".wc-big")?.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: 120, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }); }
       if (id === f.from) { fade(".wc-amt", 0, 1); fade(".wc-lbl", 0.75, 0); }
     }
     underRef.current?.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 160, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" });
   }, [front.id]);
 
-  // what changed on the front card since the bank's number: office and General folded, income and moves one by one
-  const since = useMemo(() => {
-    if (!b) return [];
-    const out = [], office = b.items.filter((x) => x.kind === "office"), gen = b.items.filter((x) => x.kind === "general");
-    const sum = (l) => l.reduce((s, x) => s + x.amount, 0);
-    if (office.length) out.push({ key: "office", label: `🏢 Office · ${office.length} ${office.length === 1 ? "item" : "items"}`, amount: sum(office) });
-    if (gen.length) out.push({ key: "general", label: `🍜 General · ${gen.length} ${gen.length === 1 ? "expense" : "expenses"}`, amount: sum(gen) });
-    for (const x of b.items) {
-      if (x.kind === "income") out.push({ key: x.row.id, label: `${x.row.source_label} · ${shortDay(x.day)}`, amount: x.amount, edit: { kind: "income", row: x.row } });
-      if (x.kind === "move-out" || x.kind === "move-in") {
-        const other = accountOf(x.kind === "move-out" ? x.row.to_account : x.row.from_account);
-        const where = other ? `${acctEmoji(other)} ${other.name}` : `🤝 ${x.row.note || "someone else"}`;
-        out.push({ key: x.row.id + x.kind, label: `${x.kind === "move-out" ? "→" : "←"} ${where} · ${shortDay(x.day)}`, amount: x.amount, edit: { kind: "move", row: x.row } });
-      }
-    }
-    return out;
-  }, [b, accountOf]);
-  const shown = since.slice(-6), hidden = since.length - shown.length;
   const W = Math.max(flow.inc, flow.out) || 1;
   const mName = format(fromKey(month + "-01"), "MMMM");
   const expectedOn = (a, day) => balanceOf(a, d, { asOf: day })?.amount ?? null;
@@ -155,29 +150,25 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
         {order.map((a) => {
           const ab = bals[a.id], isFront = a.id === front.id, isDue = a.owner_id === me.id && checkDue(ab?.start, today);
           return (
-            <button key={a.id} type="button" role="listitem" ref={(el) => { cardRefs.current[a.id] = el; }}
+            <div key={a.id} role="listitem" ref={(el) => { cardRefs.current[a.id] = el; }}
               className={"wcard" + (isFront ? " front" : "") + (a.design && a.design !== "plain" ? " w-" + a.design : "")}
-              style={{ "--c": colorOf(a, tracked) }} aria-current={isFront || undefined} onClick={() => bring(a.id)}
-              aria-label={`${a.name}: about ${ab ? fmt(ab.amount) : "no balance yet"}${isFront ? "" : " — bring it to the front"}`}>
+              style={{ "--c": colorOf(a, tracked) }} aria-current={isFront || undefined}>
+              <button type="button" className="wc-hit" onClick={() => bring(a.id)}
+                aria-label={`${a.name}: about ${ab ? fmt(ab.amount) : "no balance yet"}${isFront ? "" : " — bring it to the front"}`} />
               {/* the card's own look (its design, chosen on "this card ✎", the same one Budget's card uses) */}
               {a.design === "silver" ? <span className="wc-deco" aria-hidden="true"><i /><i /></span> : a.design === "teal" || a.design === "blue" ? <span className="wc-deco" aria-hidden="true" /> : null}
               <div className="wc-h"><span className="wc-nm">{acctEmoji(a)} {a.name}</span>
                 <span className="wc-rt"><span className="wc-amt">{isDue ? "🧾 " : ""}{ab ? fmt(ab.amount) : "—"}</span><span className="wc-lbl">{a.label || ""}</span></span></div>
               <div className="wc-big"><i>about</i>{ab ? fmt(ab.amount) : "—"}</div>
               <div className="wc-wk">{ab ? <>bank said {officeFmt(ab.start.amount)} on {shortDay(ab.start.on)}{ab.items.length ? ` · ${ab.since < 0 ? "−" : "+"}${officeFmt(Math.abs(ab.since))} since` : ""}</> : "no starting balance yet"}</div>
-            </button>
+              {isFront && lines && <Latest lines={lines[a.id] || []} today={today} onLine={(l) => setSheet({ kind: "line", line: l })} onAll={() => setSheet({ kind: "all", acct: a })} />}
+            </div>
           );
         })}
       </div>
 
       <div className="w-under" ref={underRef} aria-live="polite">
         {b ? <>
-          {since.length === 0 && <div className="wu-ev"><span>nothing logged since {shortDay(b.start.on)}</span><span /></div>}
-          {hidden > 0 && <div className="wu-ev quiet"><span>and {hidden} earlier</span><span /></div>}
-          {shown.map((x) => {
-            const inner = <><span>{x.label}</span><span className={x.amount > 0 ? "plus" : ""}>{x.amount > 0 ? "+" : "−"}{officeFmt(Math.abs(x.amount))}</span></>;
-            return x.edit && isMine ? <button key={x.key} type="button" className="wu-ev tap" onClick={() => setSheet(x.edit)}>{inner}</button> : <div key={x.key} className="wu-ev">{inner}</div>;
-          })}
           <div className={"wu-foot" + (isMine && checkDue(b.start, today) ? " due" : "")}>
             <span>{isMine && checkDue(b.start, today) ? "🧾 balance check time" : `next check around ${shortDay(nextCheckOf(b.start))}`}</span>
             {isMine && <button type="button" className="chipbtn" onClick={() => setSheet({ kind: "bank", acct: front })}>the bank says…</button>}
@@ -217,6 +208,12 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
       <MoveSheet open={sheet?.kind === "move"} onClose={() => setSheet(null)} row={sheet?.row} today={today} mine={myAccounts} startFrom={isMine ? front.id : null} />
       <BankSheet open={sheet?.kind === "bank"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} expectedOn={expectedOn} />
       <CardSheet open={sheet?.kind === "card"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} />
+      <LineSheet line={sheet?.kind === "line" ? sheet.line : null} acct={sheet?.line ? tracked.find((a) => a.id === sheet.acctId) || front : front} today={today}
+        onClose={() => setSheet(null)} onEdit={(l) => setSheet(l.table === "income" ? { kind: "income", row: l.row } : l.table === "account_moves" ? { kind: "move", row: l.row }
+          : l.table === "entries" ? { kind: "entry", row: l.row } : { kind: "office", row: l.row })} />
+      <AllSheet open={sheet?.kind === "all"} acct={sheet?.acct} today={today} lineOpts={lineOpts} onClose={() => setSheet(null)} onLine={(l, acct) => setSheet({ kind: "line", line: l, acctId: acct.id })} />
+      <EntryEditSheet entry={sheet?.kind === "entry" ? sheet.row : null} onClose={() => setSheet(null)} />
+      <OfficeEditSheet row={sheet?.kind === "office" ? sheet.row : null} onClose={() => setSheet(null)} />
     </div>
   );
 }
@@ -234,3 +231,122 @@ function RemoveCheck({ st }) {
   }
   return <button type="button" className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={go}>{armed ? "really? tap again 🥺" : "remove"}</button>;
 }
+
+/* ── the latest 3 on a card (Zain, 5 Dec) ─────────────────────────────────────────────────────────────────────
+   Newest on top, always (lib/latest.js). Each line is a piece of smoky glass on the card: his settings from
+   ../duo-wallet-smoky.html — darkness 25%, frost 40px, shine 42%, glow 40% (CSS: .wl-face, .wl). */
+
+const dayWord = (k, today) => (k === today ? "today" : k === shiftDay(today, -1) ? "yesterday" : shortDay(k));
+const signed = (l) => (l.dir === "in" ? "+" : "−") + officeFmt(l.amount);
+
+function useWho() {
+  const { me, nameOf } = useDuo();
+  return (l) => (l.by === me.id ? "you" : nameOf(l.by));
+}
+
+/** One line: icon · name · "bank" or "✎ you" · day · what it counts as · amount. */
+function Line({ l, today, onClick }) {
+  const who = useWho()(l);
+  return (
+    <button type="button" className="wl" onClick={onClick}
+      aria-label={`${l.dir === "in" ? "came in" : "went out"}: ${l.name}, ${signed(l)}, ${dayWord(l.day, today)}, ${l.bank ? "from the bank's statement" : "logged by " + who}`}>
+      <span className="wl-ic" aria-hidden="true">{l.emoji}</span>
+      <span className="wl-t">
+        <span className="wl-nm">{l.name}</span>
+        <span className="wl-sb"><span className={"wl-tag " + (l.bank ? "bank" : "you")}>{l.bank ? "bank" : "✎ " + who}</span>{dayWord(l.day, today)}{l.table !== "account_moves" ? ` · ${l.what}` : ""}</span>
+      </span>
+      <span className={"wl-amt" + (l.dir === "in" ? " in" : "")}>{signed(l)}</span>
+    </button>
+  );
+}
+
+function Latest({ lines, today, onLine, onAll }) {
+  const top = lines.slice(0, 3);
+  return (
+    <div className="wl-face">
+      {top.length ? top.map((l) => <Line key={l.key} l={l} today={today} onClick={() => onLine(l)} />)
+        : <p className="wl-none">nothing on this card yet — it shows here as soon as you log something 💛</p>}
+      {lines.length > 0 && <div className="wl-ff"><button type="button" className="wl-all" onClick={onAll}>See all ›</button></div>}
+    </div>
+  );
+}
+
+/** Tap a line: version A of ../duo-wallet-line-popup-options.html (Zain, 5 Dec) — icon, name and amount; one sentence
+ *  (where it went, which day) with what it counts as; a two-step track "✎ logged → 🧾 on the statement";
+ *  one coloured button (edit — only on your own lines) and "done". */
+function LineSheet({ line: l, acct, today, onClose, onEdit }) {
+  const { me } = useDuo();
+  const who = useWho();
+  const open = !!l;
+  const mine = l && l.by === me.id;
+  const bankShort = (acct?.label || acct?.name || "").split(" ·")[0];
+  const dw = l ? dayWord(l.day, today) : "";
+  const when = l ? <span className="lp-when">{dw === shortDay(l.day) ? <>on <b>{dw}</b></> : <><b>{dw}</b> ({shortDay(l.day)})</>}.</span> : null;
+  const card = acct ? <b>{acctEmoji(acct)} {acct.name}</b> : null;
+  return (
+    <Sheet open={open} onClose={onClose} className="add-sheet money-sheet lp-sheet">
+      {l && <>
+        <div className="lp-head">
+          <span className="lp-ic" aria-hidden="true">{l.emoji}</span>
+          <div className="lp-nm">{l.name}</div>
+          <div className={"lp-amt" + (l.dir === "in" ? " in" : "")}>{signed(l)}</div>
+        </div>
+        <p className="lp-say">{l.dir === "in" ? "Came into" : "Went out of"} {card} {when}</p>
+        <p className="lp-pills"><span className="lp-pill">{l.table === "account_moves" ? l.what : <>counts as {l.what}</>}</span></p>
+        <div className="lp-track" role="group" aria-label="where this line is">
+          <div className="lp-step">
+            <span className={"lp-dot" + (l.hand ? " done" : " skip")} aria-hidden="true">{l.hand ? "✓" : "–"}</span>
+            <small>{l.hand ? <><b>✎ logged</b> by {who(l)}{l.bank && l.handName && l.handName !== l.name ? <><br />as “{l.handName}”</> : null}</> : <>not logged<br />by hand</>}</small>
+          </div>
+          <span className={"lp-rail" + (l.bank ? " done" : "")} aria-hidden="true" />
+          <div className="lp-step">
+            <span className={"lp-dot" + (l.bank ? " done" : "")} aria-hidden="true">{l.bank ? "✓" : "🧾"}</span>
+            <small>{l.bank ? <><b>🧾 on the {bankShort}</b><br />statement{!l.hand && l.dir === "out" && l.table !== "account_moves" ? " — added it" : ""}</> : <>on the {bankShort}<br />statement — <b>not yet</b></>}</small>
+          </div>
+        </div>
+        <div className="lp-btns">
+          {mine && <button type="button" className="save-btn" onClick={() => onEdit(l)}>✎ edit</button>}
+          <button type="button" className="lp-done" onClick={onClose}>done</button>
+        </div>
+      </>}
+    </Sheet>
+  );
+}
+
+/** "See all": everything on one card, in and out, by day, newest first. Read when it opens. */
+function AllSheet({ open, acct, today, lineOpts, onClose, onLine }) {
+  const { supabase, couple, tz, officeReady } = useDuo();
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    if (!open || !acct) return;
+    let live = true; setRows(null); setErr(null);
+    fetchCardRows(supabase, couple, acct, { tz, officeReady }).then((r) => live && setRows(r), (e) => live && setErr(e));
+    return () => { live = false; };
+  }, [open, acct?.id]);
+  const lines = useMemo(() => (rows && acct ? linesOn(acct, rows, lineOpts) : []), [rows, acct, lineOpts]);
+  const inn = lines.filter((l) => l.dir === "in").reduce((s, l) => s + l.amount, 0), out = lines.filter((l) => l.dir === "out").reduce((s, l) => s + l.amount, 0);
+  return (
+    <Sheet open={open} onClose={onClose} className="add-sheet money-sheet wl-sheet wl-allsheet">
+      {acct && <>
+        <div className="ms-title">{acctEmoji(acct)} {acct.name} · everything</div>
+        {err ? <p className="wl-why">couldn't load this card's list — try again in a moment 💛</p>
+          : !rows ? <p className="wl-why" aria-live="polite">opening the list… 💛</p>
+          : !lines.length ? <p className="wl-why">nothing on this card yet 💛</p>
+          : <>
+            <p className="wl-tot">{inn > 0 && <>in <b className="in">+{officeFmt(inn)}</b> · </>}{out > 0 && <>out <b>−{officeFmt(out)}</b> · </>}newest on top</p>
+            <div className={"wl-list" + (acct.design && acct.design !== "plain" ? " w-" + acct.design : "")}>
+              {byDay(lines).map((g) => (
+                <section key={g.day} className="wl-day">
+                  <h5>{dayWord(g.day, today) === shortDay(g.day) ? shortDay(g.day) : `${dayWord(g.day, today)} · ${shortDay(g.day)}`}</h5>
+                  {g.lines.map((l) => <Line key={l.key} l={l} today={today} onClick={() => onLine(l, acct)} />)}
+                </section>
+              ))}
+            </div>
+          </>}
+        <div className="lp-btns"><button type="button" className="lp-done" onClick={onClose}>done</button></div>
+      </>}
+    </Sheet>
+  );
+}
+
