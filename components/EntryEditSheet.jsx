@@ -7,12 +7,14 @@ import ExpenseSentence, { homePart } from "./ExpenseSentence";
 import { MOMENT_TAGS } from "@/lib/palette";
 import { dayKey, todayKey, coupleNoonISO, parseAmount } from "@/lib/format";
 import { removeQuietly } from "@/lib/photos";
+import { parseOfficeAmount } from "@/lib/office";
 
 /** Edit / delete your own entry (own-only is also enforced by RLS).
  *  An expense is the same sentence as in the ＋ sheet; a moment keeps its little form. */
 export default function EntryEditSheet({ entry, onClose }) {
-  const { supabase, myAccounts, accounts, accountsReady, toast, tz } = useDuo();
-  const [v, setV] = useState({ amt: "", cat: null, acct: null, day: "", note: "" });
+  const { supabase, me, categories, myAccounts, accounts, accountsReady, toast, tz } = useDuo();
+  const [v, setV] = useState({ amt: "", cat: null, acct: null, day: "", note: "", item: "" });
+  const [toOffice, setToOffice] = useState(false);   // "move to Office": the same sentence, with an item instead of a category
   const [part, setPart] = useState("amt"); const [home, setHome] = useState("amt");
   const [tag, setTag] = useState(null);
   const [armed, setArmed] = useState(false); const [busy, setBusy] = useState(false);
@@ -21,8 +23,8 @@ export default function EntryEditSheet({ entry, onClose }) {
   useEffect(() => {
     if (!entry) return;
     setV({ amt: entry.amount != null ? String(Math.round(entry.amount)) : "", cat: entry.category_id || null, acct: entry.account_id || null,
-      day: dayKey(entry.happened_at, tz), note: entry.note || "" });
-    setTag(MOMENT_TAGS.find((t) => t[1] === entry.moment_tag) || null); setArmed(false);
+      day: dayKey(entry.happened_at, tz), note: entry.note || "", item: "" });
+    setTag(MOMENT_TAGS.find((t) => t[1] === entry.moment_tag) || null); setArmed(false); setToOffice(false);
     const h = homePart(); setHome(h); setPart(h);
   }, [entry?.id]);
   if (!entry) return <Sheet open={false} onClose={onClose} />;
@@ -30,11 +32,26 @@ export default function EntryEditSheet({ entry, onClose }) {
   // your live methods, plus the one this entry already carries even if you archived it since
   const kept = entry.account_id && !myAccounts.some((a) => a.id === entry.account_id) ? accounts.find((a) => a.id === entry.account_id) : null;
   const payChoices = kept ? [...myAccounts, kept] : myAccounts;
-  const n = parseAmount(v.amt);
+  const n = toOffice ? parseOfficeAmount(v.amt) : parseAmount(v.amt);
   const dayOk = /^\d{4}-\d{2}-\d{2}$/.test(v.day) && v.day <= today;
-  const valid = dayOk && (isMoment ? true : n != null && !!v.cat);
+  const valid = dayOk && (isMoment ? true : n != null && (toOffice ? !!v.item.trim() : !!v.cat));
+  // the note (or, failing that, the category's name) becomes the office item, so nothing you wrote is lost
+  function startMove() {
+    const cat = categories.find((c) => c.id === v.cat);
+    setToOffice(true); setArmed(false);
+    setV((x) => ({ ...x, item: (x.note.trim() || cat?.name || "").slice(0, 120), note: "" })); setPart("cat");
+  }
+  async function moveToOffice() {
+    setBusy(true);
+    const { error } = await supabase.rpc("move_entry_to_office", { p_entry: entry.id, p_row: {
+      item: v.item.trim().slice(0, 120), amount: n, account_id: v.acct || "", note: v.note.trim(), spent_on: v.day } });
+    setBusy(false);
+    if (error) toast("couldn't move it — " + error.message); else { toast("moved to Office 🏢 — it's out of Spending and the feed now"); onClose(); }
+  }
   async function save() {
-    if (!valid || busy) return; setBusy(true);
+    if (!valid || busy) return;
+    if (toOffice) return moveToOffice();
+    setBusy(true);
     const patch = isMoment ? { note: v.note.trim(), moment_tag: tag?.[1] || null, moment_emoji: tag?.[0] || "✨" }
       : { amount: n, category_id: v.cat, note: v.note.trim() };
     // a moved day lands at noon in the couple's timezone (same rule as a backdated add); an unchanged day keeps its exact time
@@ -55,9 +72,10 @@ export default function EntryEditSheet({ entry, onClose }) {
   }
   return (
     <Sheet open={!!entry} onClose={onClose} className="add-sheet edit-sheet">
-      <h3 className="c-title">{isMoment ? "Edit this moment ✨" : "Edit this entry ✏️"}</h3>
+      <h3 className="c-title">{isMoment ? "Edit this moment ✨" : toOffice ? "Move to Office 🏢" : "Edit this entry ✏️"}
+        {toOffice && <small>it leaves Spending and the feed, and any 💛 on it stay behind</small>}</h3>
       {!isMoment && (
-        <ExpenseSentence v={v} set={set} part={part} setPart={setPart} home={home} today={today}
+        <ExpenseSentence key={toOffice ? "o" : "g"} v={v} set={set} part={part} setPart={setPart} home={home} today={today} office={toOffice}
           payChoices={payChoices} showPay={accountsReady && payChoices.length > 0} active={!!entry} onEnter={save} />
       )}
       {isMoment && <>
@@ -68,8 +86,15 @@ export default function EntryEditSheet({ entry, onClose }) {
         <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>which day?</span><DateField max={today} value={v.day} ariaLabel="which day?" onChange={(k) => k && set({ day: k })} /></div>
       </>}
       <div className="sheet-foot">
-        <button className="save-btn" disabled={!valid || busy} onClick={save}>Save changes 💛</button>
-        <button className="g-del" onClick={del}>{armed ? "really remove it? tap again 🥺" : "🗑 remove this entry"}</button>
+        <button className="save-btn" disabled={!valid || busy} onClick={save}>{toOffice ? (v.item.trim() ? "Move to Office 💛" : "say what it was ↑") : "Save changes 💛"}</button>
+        <div className="edit-quiet">
+          {toOffice
+            ? <button className="g-del" onClick={() => { setToOffice(false); setV((x) => ({ ...x, amt: String(Math.round(entry.amount)), note: entry.note || "", item: "" })); setPart(home); }}>← keep it in General</button>
+            : <>
+              <button className="g-del" onClick={del}>{armed ? "really remove it? tap again 🥺" : "🗑 remove this entry"}</button>
+              {!isMoment && me?.office_on && <button className="g-del" onClick={startMove}>move to Office →</button>}
+            </>}
+        </div>
       </div>
     </Sheet>
   );

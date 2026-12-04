@@ -9,7 +9,8 @@ const Ctx = createContext(null);
 export const useDuo = () => useContext(Ctx);
 
 const LIVE_TABLES = ["profiles", "couples", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions",
-  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts"];
+  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports"];
+const OFFICE_TABLES = ["office_expenses", "office_imports"];
 
 /** Unwrap a supabase response or throw — pages must not render "Rs 0" on a failed fetch. */
 export function must(res) {
@@ -106,6 +107,9 @@ export function DuoProvider({ userId, children }) {
     if (meta) meta.content = dark ? "#2B2119" : "#FFF7EA";
   }, [me?.avatar_color, partner?.avatar_color, theme]);
 
+  // the office tables exist once the profile row carries the switch (code can reach a server before its migration)
+  const officeReady = !!me && "office_on" in me;
+
   // one realtime channel per couple; every page subscribes through `subscribe`
   useEffect(() => {
     if (!couple?.id) return;
@@ -123,6 +127,7 @@ export function DuoProvider({ userId, children }) {
     LIVE_TABLES.forEach((table) => {
       // a table Realtime doesn't know yet (code deployed before its migration) would take the whole channel down
       if (table === "accounts" && !accountsReady) return;
+      if (OFFICE_TABLES.includes(table) && !officeReady) return;
       const filter = table === "couples" ? `id=eq.${couple.id}` : `couple_id=eq.${couple.id}`;
       ch.on("postgres_changes", { event: "INSERT", schema: "public", table, filter }, fanOut(table));
       ch.on("postgres_changes", { event: "UPDATE", schema: "public", table, filter }, fanOut(table));
@@ -144,7 +149,7 @@ export function DuoProvider({ userId, children }) {
     const onWake = () => { if (document.visibilityState === "visible") { load(); listeners.current.forEach((fn) => { try { fn({ table: "*", type: "RESYNC" }); } catch {} }); } };
     document.addEventListener("visibilitychange", onWake);
     return () => { document.removeEventListener("visibilitychange", onWake); supabase.removeChannel(ch); };
-  }, [couple?.id, userId, load, accountsReady]);
+  }, [couple?.id, userId, load, accountsReady, officeReady]);
 
   // solo mode (or a profile row that hasn't landed yet): nothing to subscribe to — poll, but only while
   // the tab is actually on screen, and back off once it's clearly a long wait
@@ -180,7 +185,7 @@ export function DuoProvider({ userId, children }) {
     .sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))), [accounts, userId]);
 
   const value = useMemo(() => ({
-    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
     accountOf: (id) => (id ? accounts.find((a) => a.id === id) || null : null),
     tz: couple?.timezone || "Asia/Karachi",
     who: (uid) => (uid === userId ? "you" : "him"),
@@ -188,7 +193,7 @@ export function DuoProvider({ userId, children }) {
     letterOf: (uid) => initials(uid === userId ? me?.display_name : partner?.display_name),
     setConfetti: (fn) => { confettiRef.current = fn; },
     confetti: () => confettiRef.current?.(),
-  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, loading, loadError, theme, userId]);
+  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, loading, loadError, theme, userId]);
 
   return (
     <Ctx.Provider value={value}>

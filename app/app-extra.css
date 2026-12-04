@@ -322,6 +322,147 @@ a.tile{text-decoration:none;color:inherit;}
   .sp-colb i,.sp-area,.sp-ents,.moved-note{transition:none;animation:none;}
 }
 .us-sec-hint a{color:var(--you-text);font-weight:800;text-decoration:none;}
+
+/* ============ Office ============ */
+/* one column, the full width of the page, on every screen. The column wrappers step aside so the graph
+   can stay pinned over the days as they scroll */
+.of-left,.of-right{display:contents;}
+.of-page .sp-card,.of-import-page .sp-card,.of-pin{margin-bottom:12px;}
+@media (min-width:900px){.of-page .sp-card,.of-import-page .sp-card,.of-pin,.of-quick{margin-bottom:18px;}}
+.of-whose{font-family:var(--hand);font-size:16px;color:var(--ink-soft);margin:0 2px 12px;}
+.of-second{display:block;font-size:.72em;color:var(--ink-soft);line-height:1.5;margin-top:2px;}
+.of-second .say-w{font-size:1em;}
+.of-file{overflow-wrap:anywhere;}
+.of-off{text-align:center;}
+.of-off-p{font-size:14.5px;font-weight:600;color:var(--ink-soft);max-width:440px;margin:6px auto 4px;}
+.of-off-p a{color:var(--you-text);font-weight:800;text-decoration:none;}
+
+/* the graph: one bar per day that has items, pinned while the days scroll under it */
+.of-pin{position:sticky;top:8px;z-index:5;margin:0 0 12px;}
+.of-pin .sp-card{margin:0;}
+.of-graph{padding:12px 14px 10px;box-shadow:0 10px 24px rgba(74,53,39,.14);}
+.of-g-head h4{margin:0;}
+.of-g-head .sp-readout{margin:2px 0 6px;}
+.of-bars{display:flex;overflow-x:auto;scrollbar-width:none;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;}
+.of-bars::-webkit-scrollbar{display:none;}
+/* a few days sit in the middle; many slide sideways (auto margins fall back to 0 once the bars overflow) */
+.of-bar:first-child{margin-left:auto;} .of-bar:last-child{margin-right:auto;}
+.of-bar{flex:1 0 44px;max-width:120px;border:none;background:none;cursor:pointer;padding:0 4px;display:flex;flex-direction:column;align-items:center;color:var(--ink);-webkit-tap-highlight-color:transparent;}
+.of-bar .v{font-size:11px;font-weight:800;color:var(--ink-soft);font-variant-numeric:tabular-nums;white-space:nowrap;height:16px;}
+.of-bar .track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:92px;border-bottom:1px solid var(--line);}
+.of-bar i{display:block;width:100%;max-width:44px;border-radius:6px 6px 0 0;background:var(--plot);transition:background .15s, opacity .15s;}
+.of-bars.sel .of-bar:not(.on) i{opacity:.65;}
+.of-bar.on i{background:var(--coral);opacity:1;}
+.of-bar.on .v,.of-bar.on .dl{color:var(--ink);}
+.of-bar:hover:not(.on) i{background:color-mix(in srgb, var(--coral) 40%, var(--plot));}
+.of-bar:focus-visible{outline:2px solid var(--butter-deep);outline-offset:-2px;border-radius:10px;}
+.of-bar .dl{font-size:11px;font-weight:700;color:var(--ink-soft);line-height:1.2;margin-top:5px;text-align:center;}
+.of-bar.on .dl{font-weight:800;}
+.of-bar.now .dl::after{content:"";display:block;width:4px;height:4px;border-radius:50%;background:var(--coral);margin:2px auto 0;}
+@media (max-height:640px) and (max-width:899.98px){.of-bar .track{height:64px;} .of-g-head h4{display:none;}}
+
+/* the days, folded: date and total; tap to open its items */
+.of-days{padding:4px 14px;}
+.of-day{display:block;width:100%;border:none;background:none;cursor:pointer;text-align:left;padding:12px 2px;min-height:58px;color:var(--ink);scroll-margin-top:200px;}
+.of-day + .of-day,.of-panel + .of-day{border-top:1px solid var(--line);}
+.of-day .t{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14.5px;font-weight:800;}
+.of-day .t b{font-variant-numeric:tabular-nums;white-space:nowrap;}
+.of-day .dn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--plot);margin-right:8px;transition:background .15s;}
+.of-day.open .dn::before{background:var(--coral);}
+.of-day .dn i{font-style:normal;font-weight:700;font-size:12px;color:var(--you-text);margin-left:6px;}
+.of-day .p{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-top:2px;padding-left:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.of-day:focus-visible{outline:2px solid var(--butter-deep);outline-offset:2px;border-radius:10px;}
+.of-panel{background:var(--chip);border-radius:16px;padding:4px 14px;margin:0 0 12px;animation:paneIn .25s cubic-bezier(.22,1,.36,1);}
+/* one item: a name and a number. No "Rs" on every row — the day's total carries it */
+.of-it{display:flex;justify-content:space-between;align-items:baseline;gap:14px;width:100%;border:none;background:none;text-align:left;padding:9px 0;min-height:42px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;}
+.of-it.ro{cursor:default;}
+button.of-it:hover .n{text-decoration:underline dashed var(--butter-deep);text-underline-offset:4px;}
+.of-it .n{min-width:0;overflow-wrap:anywhere;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;}
+.of-it .n small{font-size:12px;color:var(--ink-soft);font-weight:600;}
+.of-it .a{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.of-it.misc{color:var(--ink-soft);}
+.of-it .x{font-size:11px;color:var(--ink-soft);}
+.of-it .sp-who{flex:0 0 18px;width:18px;height:18px;font-size:9.5px;align-self:center;}
+.of-miscs{padding:0 0 4px 14px;}
+.of-miscs .of-it{min-height:34px;padding:6px 0;font-size:13px;color:var(--ink-soft);}
+.of-foot{text-align:center;margin:6px 0 8px;}
+.of-import{font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-bottom:4px;overflow-wrap:anywhere;}
+.of-import .link-btn{font-size:12.5px;padding:8px 4px;}
+.of-links{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:2px;font-size:13px;color:var(--ink-soft);}
+.of-links .link-btn{text-decoration:underline dashed var(--butter-deep);text-underline-offset:4px;font-size:13px;}
+.of-links .link-btn:disabled{opacity:.4;cursor:default;}
+a.link-btn{display:inline-block;}
+
+/* laptop: type a row and press Enter */
+.of-quick{display:none;}
+@media (min-width:900px) and (hover:hover){
+  .of-quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+  /* every control in the row is one height and one look — no browser-drawn select or date box */
+  .of-quick input,.of-quick select,.of-quick .qadd{height:44px;box-sizing:border-box;border-radius:12px;font-family:var(--round);font-size:14px;font-weight:600;margin:0;}
+  .of-quick input,.of-quick select{border:1.5px solid var(--line);background-color:var(--card);color:var(--ink);padding:0 12px;min-width:0;outline:none;-webkit-appearance:none;appearance:none;}
+  .of-quick input:focus,.of-quick select:focus{border-color:var(--butter-deep);}
+  .of-quick .qi-wrap{flex:1 1 240px;position:relative;min-width:0;display:flex;}
+  .of-quick .qi{flex:1;width:100%;}
+  .qi-pop{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-big);padding:4px;} .of-quick .qa{flex:0 0 140px;text-align:right;font-variant-numeric:tabular-nums;}
+  .of-quick select{flex:0 0 auto;padding-right:34px;cursor:pointer;color:var(--ink);
+    background-image:linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+    background-position:calc(100% - 18px) 19px, calc(100% - 13px) 19px;background-size:5px 5px;background-repeat:no-repeat;}
+  .of-quick .qd{flex:0 0 auto;width:150px;color:var(--ink);}
+  .of-quick .qd::-webkit-date-and-time-value{text-align:left;}
+  .of-quick .qadd{flex:0 0 auto;border:none;cursor:pointer;background:var(--butter);color:#5A3A22;font-weight:800;font-size:13.5px;padding:0 18px;}
+  .of-quick .qadd:disabled{opacity:.45;cursor:default;}
+}
+
+/* bring in a sheet */
+.of-choose{margin-top:14px;}
+.of-checks h4,.of-preview h4{margin-bottom:6px;}
+.of-check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;font-weight:600;color:var(--ink-soft);padding:9px 0;}
+.of-check + .of-check{border-top:1px solid var(--line);}
+.of-check b{color:var(--ink);}
+.of-check .i{flex:0 0 20px;text-align:center;font-weight:800;color:var(--ink);}
+.of-check .link-btn{padding:4px 2px;font-size:13px;text-decoration:underline dashed var(--butter-deep);text-underline-offset:4px;}
+.of-list{display:flex;flex-direction:column;margin-top:4px;}
+.of-order.ask{background:color-mix(in srgb, var(--butter) 22%, transparent);border-radius:12px;padding:10px 8px;}
+.of-order-picks{display:flex;justify-content:flex-start;padding:8px 0 2px;}
+.of-pv-day + .of-pv-day{border-top:1px solid var(--line);margin-top:4px;padding-top:4px;}
+.of-pv-day .t{display:flex;justify-content:space-between;font-size:14px;font-weight:800;padding:8px 0 2px;}
+.of-pv-day .of-it{min-height:32px;padding:5px 0;font-size:13.5px;}
+.of-more{text-align:left;margin:2px 0 4px;}
+.of-bring{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;padding:10px 0 4px;background:linear-gradient(to top, var(--ground) 80%, transparent);}
+@media (min-width:900px){.of-bring{bottom:0;padding-bottom:16px;}}
+
+/* the ＋ sheet's Office tab: type to find — your 3 latest before you type, then only what matches */
+.find-box{padding-top:4px;}
+.find-field{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:0 6px 0 12px;height:46px;transition:border-color .15s;}
+.find-field:focus-within{border-color:var(--butter-deep);}
+.find-field input{flex:1;min-width:0;border:none;background:none;outline:none;font-family:var(--round);font-size:15px;font-weight:600;color:var(--ink);}
+.find-clear{border:none;background:none;cursor:pointer;color:var(--ink-soft);font-size:14px;width:36px;height:36px;border-radius:10px;}
+.find-clear:hover{background:var(--chip);}
+.find-list{margin-top:4px;}
+.find-lbl{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft);margin:8px 4px 2px;}
+.find-i{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;border:none;background:none;cursor:pointer;text-align:left;padding:10px 6px;min-height:44px;border-radius:10px;font-family:var(--round);font-size:14px;font-weight:600;color:var(--ink);}
+.find-i:hover,.find-i:focus-visible,.find-i.act{background:color-mix(in srgb, var(--chip) 70%, transparent);outline:none;}
+.find-i .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.find-i mark{background:color-mix(in srgb, var(--butter) 60%, transparent);color:inherit;font-weight:900;border-radius:3px;}
+.find-i small{flex:0 0 auto;font-size:11.5px;font-weight:700;color:var(--ink-soft);}
+.find-i.new{color:var(--ink-soft);font-weight:700;}
+.find-i.new em{font-style:normal;color:var(--ink);font-weight:800;}
+.find-empty{font-size:12.5px;font-weight:700;color:var(--ink-soft);text-align:center;padding:14px 6px;}
+.say-item .say-w{white-space:normal;border-bottom-color:transparent;padding:1px 0;}
+.say-item .say-u{border-bottom:2.5px solid var(--butter);padding:0 3px;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background .15s;}
+.say-item .say-w:hover,.say-item .say-w.on,.say-item .say-w.on.empty{background:none;color:inherit;}
+.say-item .say-w:hover .say-u{background:color-mix(in srgb, var(--butter) 35%, transparent);}
+.say-item .say-w.on .say-u{background:var(--butter);color:#5A3A22;border-radius:7px;border-bottom-color:transparent;}
+.say-item.long .say-w{font-size:.78em;line-height:1.45;}
+.edit-quiet{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 14px;}
+.edit-quiet .g-del{width:auto;}
+.office-tile .big{font-size:28px;font-weight:800;line-height:1.2;margin-top:4px;}
+@media (min-width:900px){.office-tile .big{font-size:32px;}}
+@media (prefers-reduced-motion: reduce){.of-panel{animation:none;} .of-bars{scroll-behavior:auto;}}
+/* an edit that opens with nothing expanded doesn't hold space for choices that aren't showing */
+.say-area:empty{min-height:0;margin:0;}
+.say-notebox .pick{white-space:nowrap;flex:0 0 auto;}
+
 /* DateField: a date box that opens Duo's own calendar (MiniCal) in a popup — never the browser's picker */
 .date-field{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer;font-weight:700;white-space:nowrap;}
 .date-field .df-t{overflow:hidden;text-overflow:ellipsis;}
@@ -329,6 +470,8 @@ a.tile{text-decoration:none;color:inherit;}
 .date-field .df-ic{font-size:14px;opacity:.75;flex:0 0 auto;}
 .date-field.open{border-color:var(--coral);}
 .date-field.df-small{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:7px 10px;font-family:var(--round);font-size:14px;}
+.of-quick button.qd{height:44px;box-sizing:border-box;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:0 12px;font-family:var(--round);font-size:14px;font-weight:600;margin:0;}
+.of-quick button.qd.open{border-color:var(--butter-deep);}
 .df-pop{position:fixed;z-index:65;animation:dfIn .16s ease-out;}
 .df-pop .pick-cal{margin:0;box-shadow:var(--shadow-big);}
 .df-clear{display:block;margin:6px auto 0;border:none;background:var(--card);border-radius:999px;padding:6px 14px;box-shadow:var(--shadow);font-family:var(--round);font-size:12.5px;font-weight:700;color:var(--ink-soft);cursor:pointer;}

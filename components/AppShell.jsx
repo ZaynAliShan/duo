@@ -34,6 +34,7 @@ export default function AppShell({ children }) {
   const [pending, setPending] = useState(0);
   const [stuck, setStuck] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [addMode, setAddMode] = useState(null);  // a page asked for a particular tab of the ＋ sheet
   const [moved, setMoved] = useState(null); // names of pages that just left the tab bar for More
   // the phone bar has four slots; which pages fill them is a rule (lib/nav.js), not a list
   const pages = useMemo(() => pagesFor({ me, partner }), [me, partner]);
@@ -64,6 +65,10 @@ export default function AppShell({ children }) {
   }, [me?.couple_id]);
 
   useEffect(() => { setMoreOpen(false); }, [pathname]);
+  useEffect(() => {
+    const h = (e) => { setAddMode(e.detail || null); setAddOpen(true); };
+    addEventListener("duo-open-add", h); return () => removeEventListener("duo-open-add", h);
+  }, []);
   // pages that had a tab the last time this device looked and are under More now: say so once
   useEffect(() => {
     if (!me?.couple_id) return;
@@ -144,7 +149,8 @@ export default function AppShell({ children }) {
         </main>
       </div>
 
-      <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>
+      {/* one coloured button per screen: bringing in a sheet has its own */}
+      {!pathname.startsWith("/office/import") && <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>}
       {moved && (
         <button className="moved-note" onClick={gotIt}>
           {listOf(moved)} now live under <b>More</b> 💛<small>got it</small>
@@ -173,7 +179,9 @@ export default function AppShell({ children }) {
         </div>
       </Sheet>
 
-      <AddSheet open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => { setAddOpen(false); if (pathname !== "/feed") router.push("/feed"); }} />
+      <AddSheet open={addOpen} mode0={addMode || (pathname.startsWith("/office") ? "office" : "general")}
+        onClose={() => { setAddOpen(false); setAddMode(null); }}
+        onSaved={(kind) => { setAddOpen(false); setAddMode(null); const to = kind === "office" ? "/office" : "/feed"; if (pathname !== to) router.push(to); }} />
       {pending > 0 && <div className="sync-pill">syncing {pending} {pending === 1 ? "entry" : "entries"}…</div>}
       <Confetti />
       <NuxTour onAdd={() => setAddOpen(true)} />

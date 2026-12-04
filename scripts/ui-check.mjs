@@ -21,7 +21,7 @@ async function login(page, email) {
   await page.goto(`${BASE}/auth/callback?token_hash=${link.properties.hashed_token}&type=magiclink&next=/today`);
   await page.waitForLoadState("networkidle");
 }
-const PAGES = ["/today", "/feed", "/goals", "/mems", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending"];
+const PAGES = ["/today", "/feed", "/goals", "/mems", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending", "/office", "/office/import"];
 const browser = await chromium.launch();
 let problems = 0;
 for (const [who, email, vp] of [["zain-mobile", "a@duo.test", { width: 390, height: 844, isMobile: true, hasTouch: true }], ["hamna-desktop", "b@duo.test", { width: 1280, height: 900 }]]) {

@@ -9,6 +9,8 @@ Every couple is one `couples` row. Every person is one `profiles` row (created a
 | `invites` | 6-letter codes, 7-day expiry, single use | nobody directly — `create_couple()`, `create_invite()`, `redeem_invite(code)` |
 | `categories` | Food, Groceries… + optional `monthly_cap` (soft caps); `archived` instead of delete | either |
 | `accounts` | each person's own payment methods ("paid with"): `kind` is `cash` or `card`. A Cash is made for everyone when they start or join a Duo; every card or bank account is created by its owner — no bank names live in code | both partners read; **only the owner** adds, renames or archives. Never deleted (old entries keep the name); leaving a Duo archives yours there |
+| `office_expenses` | office money, day by day: `item`, `amount` (keeps paisa), `account_id`, `spent_on` (a date), `source` (`manual`/`csv`), `import_id`. A separate table on purpose: it never counts in Spending, soft caps, the recap, the feed or the streak | both partners read; only someone with `profiles.office_on` adds, and only their own rows; own-only edit/delete; `own_account()` on the card |
+| `office_imports` | one row per sheet brought in (`file_name`, `row_count`); deleting it takes its rows (`on delete cascade`) | both read; only the importer adds or removes |
 | `entries` | the feed — expenses and moments in one table (`kind`); `account_id` = which of *your* methods paid (null = not tagged) | anyone reads; you edit/delete only your own, and can only tag an entry with a method you own (`own_account()`) |
 | `hearts` | 💛 taps on entries | add/remove your own |
 | `pings` | "thinking of you" | send as yourself |
@@ -43,3 +45,4 @@ All couple tables are in the `supabase_realtime` publication with **REPLICA IDEN
 
 ## Money plan (from 2026-12-03, `plan-wife-requirements.md`)
 - Step 1 — `20261203000000_accounts.sql`: `accounts`, `entries.account_id`, `own_account()`, and a trigger on `profiles.couple_id` (`profile_couple_changed`) that creates Cash on joining and archives your methods on leaving, so the lifecycle RPCs themselves are unchanged.
+- Step 3 — `20261204000000_office.sql`: `profiles.office_on` (the person's own switch), `office_expenses`, `office_imports`, helpers `office_on_for()` / `own_import()`, and three SECURITY INVOKER functions (RLS still applies): `import_office(file, rows)` brings a whole sheet in one transaction; `move_entry_to_office(entry, row)` and `move_office_to_entry(office, row)` turn one kind of row into the other in one transaction. Both tables are in the realtime publication with REPLICA IDENTITY FULL.

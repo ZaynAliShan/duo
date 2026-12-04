@@ -136,7 +136,7 @@ function Recap({ d, today }) {
 
 /* profile + couple settings */
 function Settings() {
-  const { supabase, me, partner, couple, reload, toast, theme, flipTheme, categories } = useDuo();
+  const { supabase, me, partner, couple, reload, toast, theme, flipTheme, categories, officeReady } = useDuo();
   const router = useRouter();
   const [name, setName] = useState(me.display_name); const [color, setColor] = useState(me.avatar_color);
   const [armed, setArmed] = useState(null); // 'leave' | 'delete'
@@ -181,6 +181,8 @@ function Settings() {
         <div className="settings-row"><span className="k">colour</span><div className="swatch-row" style={{ margin: 0 }}>{SWATCHES.map((s) => <button key={s.key} className={"swatch" + (color === s.main ? " sel" : "")} style={{ background: s.main, width: 30, height: 30 }} onClick={() => { setColor(s.main); saveProfile({ avatar_color: s.main }); }} aria-label={s.key} />)}</div></div>
         <div className="settings-row"><span className="k">photo</span><span style={{ display: "flex", alignItems: "center", gap: 10 }}><div className="avatar you" style={{ width: 34, height: 34 }}>{me.avatar_url ? <Photo bucket="avatars" path={me.avatar_url} /> : name.charAt(0)}</div><button className="link-btn" onClick={() => fileRef.current?.click()}>change</button><input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} /></span></div>
         <div className="settings-row"><span className="k">theme</span><button className="link-btn" onClick={flipTheme}>{theme === "dark" ? "☀️ switch to light" : "🌙 switch to dark"}</button></div>
+        {officeReady && <div className="settings-row" id="office-switch"><span className="k">office expenses<small style={{ display: "block", fontWeight: 600, opacity: .7 }}>adds an Office page and an Office tab in ＋ — kept apart from household spending</small></span>
+          <button className={"cyc-share" + (me.office_on ? " on" : "")} style={{ margin: 0 }} aria-pressed={!!me.office_on} onClick={() => saveProfile({ office_on: !me.office_on })}>{me.office_on ? "I log office expenses " : "off "}<span className="sw" /></button></div>}
         <div className="settings-row"><span className="k">cycle sharing</span><button className={"cyc-share" + (me.cycle_shared ? " on" : "")} style={{ margin: 0 }} onClick={() => saveProfile({ cycle_shared: !me.cycle_shared })}>{me.cycle_shared ? `sharing with ${partner?.display_name || "them"} ` : "just for me "}<span className="sw" /></button></div>
       </div>
       <div className="settings-card">

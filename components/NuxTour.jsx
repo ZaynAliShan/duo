@@ -19,6 +19,7 @@ const TAB_COACH = (p) => ({
   cycle: "Her rhythm, shared with care. Duo tells you the phase and how to show up — no math, no judging, ever 🌸",
   cal: "Spending days, plans, countdowns — money-life and life-life on the same page. Tap any day for its story.",
   spending: "Where the money went, week by week — always about the two of you as a team, never a leaderboard. Tap an underlined word to change the view. No red in here, ever.",
+  office: "Office money lives here, day by day — kept apart from your household spending. Tap a bar to open that day 🏢",
   us: "Your story so far, last month's recap, and your settings 💛",
 });
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { seenTabs: {} }; } catch { return { seenTabs: {} }; } };

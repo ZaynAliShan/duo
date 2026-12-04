@@ -18,7 +18,16 @@ describe("the phone tab bar", () => {
   });
   it("every page is in exactly one place", () => {
     const { bar, more } = tabSlots(pagesFor());
-    expect([...ids(bar), ...ids(more)].sort()).toEqual(ids(NAV).sort());
+    expect([...ids(bar), ...ids(more)].sort()).toEqual(ids(pagesFor()).sort());
+    expect(ids(pagesFor())).not.toContain("office"); // nobody logs office: no Office page at all
+  });
+  it("Office takes a tab once either of you logs office, and Goals moves under More", () => {
+    for (const ctx of [{ me: { office_on: true } }, { partner: { office_on: true } }]) {
+      const { bar, more } = tabSlots(pagesFor(ctx));
+      expect(ids(bar)).toEqual(["today", "spending", "office", "feed"]);
+      expect(ids(more)[0]).toBe("goals");
+    }
+    expect(ids(movedToMore(["today", "spending", "feed", "goals"], pagesFor({ me: { office_on: true } })))).toEqual(["goals"]);
   });
   it("accounts and office take their slots only when the couple has them", () => {
     expect(ids(tabSlots(pagesFor({}, LATER)).bar)).toEqual(["today", "spending", "feed", "goals"]);

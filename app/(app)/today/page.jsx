@@ -17,7 +17,8 @@ import { periodOf, inPeriod, byDay, byCategory, sumOf } from "@/lib/spend";
 const DAYS_BACK = 70;
 
 export default function TodayPage() {
-  const { supabase, me, partner, couple, tz, toast, categories } = useDuo();
+  const { supabase, me, partner, couple, tz, toast, categories, officeReady } = useDuo();
+  const officeShown = officeReady && !!(me?.office_on || partner?.office_on);
   const router = useRouter();
   const [greet, setGreet] = useState("Hello, you two 💛");
   useEffect(() => { setGreet(greeting(tz)); }, [tz]);
@@ -25,9 +26,9 @@ export default function TodayPage() {
   // one stable window per day — a fresh ISO string on every render would be a silent dependency
   const since = useMemo(() => subDays(fromKey(today), DAYS_BACK).toISOString(), [today]);
 
-  const [d, refresh, error] = useLive(["entries", "checkins", "answers", "goals", "goal_contributions", "calendar_marks", "notes", "cycles", "profiles", "pings"], async () => {
+  const [d, refresh, error] = useLive(["entries", "checkins", "answers", "goals", "goal_contributions", "calendar_marks", "notes", "cycles", "profiles", "pings", "office_expenses"], async () => {
     if (!couple) return null;
-    const [entries, streakDays, checkins, streaks, answers, questions, goals, contribs, marks, notes, cycles, pings] = await Promise.all([
+    const [entries, streakDays, checkins, streaks, answers, questions, goals, contribs, marks, notes, cycles, pings, office] = await Promise.all([
       supabase.from("entries").select("*").eq("couple_id", couple.id).gte("happened_at", since).order("happened_at", { ascending: false }),
       supabase.from("entries").select("happened_at").eq("couple_id", couple.id).order("happened_at", { ascending: false }).limit(5000),
       supabase.from("checkins").select("*").eq("couple_id", couple.id).eq("day", today),
@@ -40,10 +41,12 @@ export default function TodayPage() {
       supabase.from("notes").select("*").eq("couple_id", couple.id).order("created_at", { ascending: false }).limit(20),
       supabase.from("cycles").select("*").eq("couple_id", couple.id),
       supabase.from("pings").select("*").eq("couple_id", couple.id).gte("created_at", new Date(Date.now() - 36 * 3600000).toISOString()).order("created_at", { ascending: false }).limit(5),
+      // this month's office items, for the Office tile (only once the server has the table and someone logs office)
+      officeShown ? supabase.from("office_expenses").select("amount,spent_on").eq("couple_id", couple.id).gte("spent_on", today.slice(0, 7) + "-01").limit(5000) : Promise.resolve({ data: [] }),
     ]);
     return { entries: must(entries), streakDays: must(streakDays), checkins: must(checkins), streaks: must(streaks), answers: must(answers), questions: must(questions),
-      goals: must(goals), contribs: must(contribs), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings) };
-  }, [today]);
+      goals: must(goals), contribs: must(contribs), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings), office: must(office) };
+  }, [today, officeShown]);
 
   const [ciOpen, setCiOpen] = useState(false);
   const [pingTxt, setPingTxt] = useState(copy.pingBtn);
@@ -100,7 +103,9 @@ export default function TodayPage() {
     let cyc = null;
     if (partner) { const rows = d.cycles.filter((c) => c.user_id === partner.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); if (info) cyc = { info, meta: PHASES[info.phase] }; } }
     const lastPing = partner ? d.pings.find((p) => p.from_user === partner.id) || null : null;
-    return { week, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, lastPing };
+    const offToday = d.office.filter((x) => x.spent_on === today);
+    const office = { total: d.office.reduce((s, x) => s + Number(x.amount), 0), n: offToday.length, today: offToday.reduce((s, x) => s + Number(x.amount), 0) };
+    return { week, office, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, lastPing };
   }, [d, today, me?.id, partner?.id, categories]);
 
   async function ping(e) {
@@ -133,6 +138,13 @@ export default function TodayPage() {
             <WeekBars days={view.week.days} today={today} />
           </div>
         </button>
+        {officeShown && (
+          <button className="week-tile office-tile" onClick={() => router.push("/office")} aria-label={`Office this month: ${fmt(view.office.total)} — open Office`}>
+            <div className="row-top"><span className="label">🏢 Office · {format(fromKey(today), "MMMM")}</span><span className="go">office →</span></div>
+            <div className="big"><CountUp n={view.office.total} /></div>
+            <div className="sub">{view.office.n ? <>today <b>{fmt(view.office.today)}</b> · {view.office.n} {view.office.n === 1 ? "item" : "items"}</> : "nothing for the office today"}</div>
+          </button>
+        )}
       </div>
 
       <div className="today-grid">
