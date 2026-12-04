@@ -27,7 +27,7 @@ export function Avatar({ profile, cls, size }) {
 }
 
 export default function AppShell({ children }) {
-  const { me, partner, couple, accounts, loading, loadError, reload, theme, flipTheme, supabase, toast } = useDuo();
+  const { me, partner, couple, accounts, budgetReady, loading, loadError, reload, theme, flipTheme, supabase, toast } = useDuo();
   const pathname = usePathname();
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
@@ -37,7 +37,7 @@ export default function AppShell({ children }) {
   const [addMode, setAddMode] = useState(null);  // a page asked for a particular tab of the ＋ sheet
   const [moved, setMoved] = useState(null); // names of pages that just left the tab bar for More
   // the phone bar has four slots; which pages fill them is a rule (lib/nav.js), not a list
-  const pages = useMemo(() => pagesFor({ me, partner, accounts }), [me, partner, accounts]);
+  const pages = useMemo(() => pagesFor({ me, partner, accounts, budgetReady }), [me, partner, accounts, budgetReady]);
   const { bar, more } = useMemo(() => tabSlots(pages), [pages]);
   const barKey = bar.map((n) => n.id).join(",");
   const bare = pathname.startsWith("/onboarding") || pathname.startsWith("/waiting");
@@ -71,7 +71,8 @@ export default function AppShell({ children }) {
   }, []);
   // pages that had a tab the last time this device looked and are under More now: say so once
   useEffect(() => {
-    if (!me?.couple_id) return;
+    // only once everything has loaded: a bar drawn before the couple's pages are known isn't the real one
+    if (loading || !me?.couple_id) return;
     let before = null, knewOldBar = false;
     try { before = localStorage.getItem(TABS_KEY); knewOldBar = !!JSON.parse(localStorage.getItem("duo-nux-v2") || "null")?.welcomed; } catch {}
     if (before === barKey) return;
@@ -79,7 +80,7 @@ export default function AppShell({ children }) {
     const gone = before != null ? movedToMore(before.split(","), pages) : knewOldBar ? more : [];
     if (gone.length) setMoved(gone.map((n) => n.label));
     else { try { localStorage.setItem(TABS_KEY, barKey); } catch {} }
-  }, [barKey, me?.couple_id]);
+  }, [barKey, me?.couple_id, loading]);
   const gotIt = () => { setMoved(null); try { localStorage.setItem(TABS_KEY, barKey); } catch {} };
 
   // "opening Duo…" must not be forever: after 8 s show what's wrong and a way out

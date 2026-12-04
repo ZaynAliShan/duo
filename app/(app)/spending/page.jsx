@@ -6,6 +6,8 @@ import MiniCal from "@/components/MiniCal";
 import { fetchAll } from "@/lib/queries/all";
 import { fmt, fmtShort, dayKey, todayKey, fromKey, parseAmount } from "@/lib/format";
 import { CAT_COLORS, PAY_COLORS, PAY_CASH, PAY_NONE } from "@/lib/palette";
+import Link from "next/link";
+import { monthOf, planFor, spentBy, budgetCards } from "@/lib/budget";
 import { periodOf, shiftPeriod, inPeriod, periodLabel, periodName, byCategory, byDay, byAccount, topN, trend, versusBefore, sumOf } from "@/lib/spend";
 
 const ALL = { mode: "all", start: "0000-01-01", end: "9999-12-31" };
@@ -39,7 +41,7 @@ export default function SpendingPage() {
   return (<><h2 className="pane-title">Spending 💸</h2>
     <LoadError error={error} onRetry={refresh} what="the latest" />
     <Picture d={d} today={today} />
-    <Budgets entries={d.entries} today={today} /></>);
+    <Budgets entries={d.entries} today={today} goals={d.goals} /></>);
 }
 
 function Picture({ d, today }) {
@@ -337,8 +339,59 @@ function Donut({ parts }) {
   );
 }
 
-/* soft caps — quiet monthly ceilings per category: information, never alarms */
-function Budgets({ entries, today }) {
+/* This month's plan — once the Budget exists, a category's limit is set on Budget (one plan per card); here every
+   card's plan for a category is added up, read-only, against everything spent in it */
+function Budgets({ entries, today, goals }) {
+  const { budgetReady } = useDuo();
+  return budgetReady ? <PlanBars entries={entries} today={today} goals={goals} /> : <SoftCaps entries={entries} today={today} />;
+}
+
+function PlanBars({ entries, today, goals }) {
+  const { supabase, couple, categories, accounts, me, tz } = useDuo();
+  const [b, refresh, error] = useLive(["budget_months", "budget_lines"], async () => {
+    if (!couple) return null;
+    const [months, lines] = await Promise.all([
+      fetchAll(() => supabase.from("budget_months").select("*").eq("couple_id", couple.id).order("month")),
+      fetchAll(() => supabase.from("budget_lines").select("*").eq("couple_id", couple.id).order("month").order("id")),
+    ]);
+    return { months, lines };
+  }, []);
+  const month = monthOf(today);
+  const spent = spentBy(month, entries.map((e) => ({ ...e, kind: "expense" }))).byCategory;
+  const rows = useMemo(() => {
+    if (!b) return [];
+    const sum = new Map();
+    for (const c of budgetCards(accounts, me?.id)) {
+      for (const l of planFor(c.id, month, { ...b, categories, goals }, today, tz).lines) {
+        if (l.kind !== "category") continue;
+        const r = sum.get(l.key) || { ...l, plan: 0 };
+        r.plan += l.plan; sum.set(l.key, r);
+      }
+    }
+    return [...sum.values()].sort((x, y) => y.plan - x.plan);
+  }, [b, accounts, me?.id, month, categories, goals, today, tz]);
+  return (
+    <section className="us-sec" id="caps">
+      <div className="us-sec-head"><div className="us-eyebrow">{format(fromKey(today), "MMMM")}</div><h3 className="us-sec-title">This month's plan 🫙</h3>
+        <p className="us-sec-hint">What your cards' plans set aside for each kind of spending, added up. <Link href="/budget">Change them on Budget ›</Link></p></div>
+      <div className="settings-card">
+        <LoadError error={error} onRetry={refresh} what="the plan" />
+        {!b && !error && <div className="scrap-empty">reading the plan… 💛</div>}
+        {b && !rows.length && <div className="scrap-empty">nothing planned for {format(fromKey(today), "MMMM")} yet — <Link href="/budget">plan it on Budget</Link> 💛</div>}
+        {rows.map((l) => { const done = Number(spent[l.id] || 0), pct = l.plan ? Math.min(100, Math.round((done / l.plan) * 100)) : 0, over = done > l.plan; return (
+          <div className="cap-row" key={l.key} style={{ flexWrap: "wrap" }}>
+            <span className="mcat" style={{ background: categories.find((c) => c.id === l.id)?.color || "var(--chip)" }}>{l.emoji}</span>
+            <span className="name">{l.name}<div style={{ fontSize: 12, color: "var(--ink-soft)", fontWeight: 600 }}>{fmt(done)} of {fmt(l.plan)}{over ? ` · ${fmt(done - l.plan)} past its plan — it happens` : ` · ${fmt(l.plan - done)} left`}</div></span>
+            <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{pct}%</span>
+            <div className="cap-bar" style={{ flexBasis: "100%" }}><div style={{ width: pct + "%", background: over ? "var(--butter-deep)" : "var(--sage)" }} /></div>
+          </div>); })}
+      </div>
+    </section>
+  );
+}
+
+/* soft caps — quiet monthly ceilings per category: information, never alarms (only until the Budget exists) */
+function SoftCaps({ entries, today }) {
   const { supabase, categories, toast } = useDuo();
   const [open, setOpen] = useState(false);
   const m = today.slice(0, 7);

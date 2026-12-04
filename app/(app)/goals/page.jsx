@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
+import { acctEmoji } from "@/components/AccountForm";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
 import DateField from "@/components/DateField";
@@ -204,14 +205,24 @@ async function justCompleted(supabase, goalId, wasDone) {
   return !!data?.completed_at;
 }
 
+/** "from which card?" — a card's Budget plan fills its savings jars only with that card's money. It starts on the card
+ *  you last looked at on Budget (if it's yours), else your first card. */
 function ContributeSheet({ g, onClose }) {
-  const { supabase, couple, me, confetti, toast } = useDuo();
+  const { supabase, couple, me, myAccounts, accountsReady, budgetReady, confetti, toast } = useDuo();
   const [amt, setAmt] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
-  useEffect(() => { setAmt(""); setNote(""); }, [g?.id]);
+  const [from, setFrom] = useState(null);
+  const ask = budgetReady && accountsReady && myAccounts.length > 0; // the column comes with the Budget migration
+  useEffect(() => {
+    setAmt(""); setNote("");
+    let last = null; try { last = localStorage.getItem("duo-budget-card-v1"); } catch {}
+    setFrom(myAccounts.some((a) => a.id === last) ? last : myAccounts[0]?.id || null);
+  }, [g?.id]);
   const n = parseAmount(amt);
   async function save() {
-    if (n == null || busy) return; setBusy(true);
-    const { error } = await supabase.from("goal_contributions").insert({ goal_id: g.id, couple_id: couple.id, user_id: me.id, amount: n, note: note.trim() });
+    if (n == null || busy || (ask && !from)) return; setBusy(true);
+    const row = { goal_id: g.id, couple_id: couple.id, user_id: me.id, amount: n, note: note.trim() };
+    if (ask && from) row.account_id = from;
+    const { error } = await supabase.from("goal_contributions").insert(row);
     if (error) { toast("couldn't add — " + error.message); setBusy(false); return; }
     if (await justCompleted(supabase, g.id, !!g.completed_at)) confetti();
     setBusy(false); onClose();
@@ -222,7 +233,10 @@ function ContributeSheet({ g, onClose }) {
       <div className="chip-row">{[1000, 2500, 5000, 10000].map((a) => <button key={a} className={"chip" + (n === a ? " sel" : "")} onClick={() => setAmt(String(a))}>Rs {a.toLocaleString("en-PK")}</button>)}</div>
       <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="or type any amount (Rs)" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
       <input className="note-input" placeholder="a little note… (optional)" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
-      <button className="save-btn" disabled={n == null || busy} onClick={save}>Add to the jar 💛</button>
+      {ask && <><div className="sheet-label">from which card?</div>
+        <div className="chip-row" role="radiogroup" aria-label="from which card">{myAccounts.map((a) => (
+          <button key={a.id} type="button" role="radio" aria-checked={from === a.id} className={"chip" + (from === a.id ? " sel" : "")} onClick={() => setFrom(a.id)}>{acctEmoji(a)} {a.name}</button>))}</div></>}
+      <button className="save-btn" disabled={n == null || busy || (ask && !from)} onClick={save}>Add to the jar 💛</button>
     </Sheet>
   );
 }

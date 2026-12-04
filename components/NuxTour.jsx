@@ -18,6 +18,7 @@ const TAB_COACH = (p) => ({
   notes: "Leave a note, start a list, tick things off together. The forget-me-nots 🌸 remember what you should never have to ask twice.",
   cycle: "Her rhythm, shared with care. Duo tells you the phase and how to show up — no math, no judging, ever 🌸",
   cal: "Spending days, plans, countdowns — money-life and life-life on the same page. Tap any day for its story.",
+  budget: "Every jar is a job for this month's money. Tap one to plan it — either of you can, and the plan carries into next month by itself 🫙",
   spending: "Where the money went, week by week — always about the two of you as a team, never a leaderboard. Tap an underlined word to change the view. No red in here, ever.",
   office: "Office money lives here, day by day — kept apart from your household spending. Tap a bar to open that day 🏢",
   accounts: "Your cards, in a wallet. Each one shows about what's in it: the bank's number plus what you log. Tap a card behind to bring it forward 💼",

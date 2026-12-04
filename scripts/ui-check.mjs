@@ -21,7 +21,7 @@ async function login(page, email) {
   await page.goto(`${BASE}/auth/callback?token_hash=${link.properties.hashed_token}&type=magiclink&next=/today`);
   await page.waitForLoadState("networkidle");
 }
-const PAGES = ["/today", "/feed", "/goals", "/mems", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending", "/accounts", "/accounts/statement", "/office", "/office/import"];
+const PAGES = ["/today", "/feed", "/goals", "/mems", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending", "/budget", "/accounts", "/accounts/statement", "/office", "/office/import"];
 const browser = await chromium.launch();
 let problems = 0;
 for (const [who, email, vp] of [["zain-mobile", "a@duo.test", { width: 390, height: 844, isMobile: true, hasTouch: true }], ["hamna-desktop", "b@duo.test", { width: 1280, height: 900 }]]) {
@@ -52,6 +52,13 @@ for (const [who, email, vp] of [["zain-mobile", "a@duo.test", { width: 390, heig
     for (const k of ["5", "0", "0"]) await page.locator(".sheet.show .keys button", { hasText: new RegExp(`^${k}$`) }).click();
     await page.click(".sheet.show .save-btn"); await page.click(".sheet.show .tile >> nth=0"); // "what was it? →" then a category
     await page.click(".sheet.show .say-note"); await page.fill(".sheet.show .say-notebox input", "ui-check chai"); await page.keyboard.press("Enter");
+    // "paid with" is required for a household expense: if it isn't filled in from last time, the button asks for it
+    const asks = await page.locator(".sheet.show .save-btn").innerText();
+    if (/pay with|what paid/i.test(asks)) {
+      if (/pay with/i.test(asks)) await page.click(".sheet.show .save-btn");
+      await page.click(".sheet.show .say-area .pick >> nth=0");
+      console.log("  ✓ no card yet: the button asked what paid, one tap answered it");
+    }
     await page.click(".sheet.show .save-btn"); await page.waitForURL("**/feed"); await page.waitForTimeout(1200);
     const ok = (await page.textContent("body")).includes("ui-check chai");
     console.log(ok ? "  ✓ add sheet → feed shows the new entry" : "  ✗ new entry not in feed"); if (!ok) problems++;

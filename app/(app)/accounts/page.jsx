@@ -151,9 +151,12 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
         {order.map((a) => {
           const ab = bals[a.id], isFront = a.id === front.id, isDue = a.owner_id === me.id && checkDue(ab?.start, today);
           return (
-            <button key={a.id} type="button" role="listitem" ref={(el) => { cardRefs.current[a.id] = el; }} className={"wcard" + (isFront ? " front" : "")}
+            <button key={a.id} type="button" role="listitem" ref={(el) => { cardRefs.current[a.id] = el; }}
+              className={"wcard" + (isFront ? " front" : "") + (a.design && a.design !== "plain" ? " w-" + a.design : "")}
               style={{ "--c": colorOf(a, tracked) }} aria-current={isFront || undefined} onClick={() => bring(a.id)}
               aria-label={`${a.name}: about ${ab ? fmt(ab.amount) : "no balance yet"}${isFront ? "" : " — bring it to the front"}`}>
+              {/* the card's own look (its design, chosen on "this card ✎", the same one Budget's card uses) */}
+              {a.design === "silver" ? <span className="wc-deco" aria-hidden="true"><i /><i /></span> : a.design === "teal" || a.design === "blue" ? <span className="wc-deco" aria-hidden="true" /> : null}
               <div className="wc-h"><span className="wc-nm">{acctEmoji(a)} {a.name}</span>
                 <span className="wc-rt"><span className="wc-amt">{isDue ? "🧾 " : ""}{ab ? fmt(ab.amount) : "—"}</span><span className="wc-lbl">{a.label || ""}</span></span></div>
               <div className="wc-big"><i>about</i>{ab ? fmt(ab.amount) : "—"}</div>

@@ -9,9 +9,10 @@ const Ctx = createContext(null);
 export const useDuo = () => useContext(Ctx);
 
 const LIVE_TABLES = ["profiles", "couples", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions",
-  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports", "statements", "income", "account_moves"];
+  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports", "statements", "income", "account_moves", "budget_months", "budget_lines"];
 const OFFICE_TABLES = ["office_expenses", "office_imports"];
 const MONEY_TABLES = ["statements", "income", "account_moves"];
+const BUDGET_TABLES = ["budget_months", "budget_lines"];
 
 /** Unwrap a supabase response or throw — pages must not render "Rs 0" on a failed fetch. */
 export function must(res) {
@@ -29,6 +30,7 @@ export function DuoProvider({ userId, children }) {
   const [categories, setCategories] = useState([]);
   const [accounts, setAccounts] = useState([]);       // every payment method in the couple (names for the feed)
   const [accountsReady, setAccountsReady] = useState(false); // false until the table answers — the "paid with" row hides itself
+  const [budgetReady, setBudgetReady] = useState(false);     // the Budget tables answer (code can reach a server before its migration)
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [theme, setTheme] = useState("light");
@@ -48,11 +50,12 @@ export function DuoProvider({ userId, children }) {
     setLoadError(null);
     setMe(mine || null);
     if (mine?.couple_id) {
-      const [{ data: c }, { data: members }, { data: cats }, { data: accs, error: accErr }] = await Promise.all([
+      const [{ data: c }, { data: members }, { data: cats }, { data: accs, error: accErr }, { error: budgetErr }] = await Promise.all([
         supabase.from("couples").select("*").eq("id", mine.couple_id).maybeSingle(),
         supabase.from("profiles").select("*").eq("couple_id", mine.couple_id),
         supabase.from("categories").select("*").eq("couple_id", mine.couple_id).order("sort"),
         supabase.from("accounts").select("*").eq("couple_id", mine.couple_id).order("created_at"),
+        supabase.from("budget_months").select("month").eq("couple_id", mine.couple_id).limit(1),
       ]);
       if (seq !== loadSeq.current) return;
       setCouple(c || null);
@@ -60,14 +63,14 @@ export function DuoProvider({ userId, children }) {
       partnerName.current = p?.display_name || "your person";
       setPartner(p);
       setCategories(cats || []);
-      setAccounts(accs || []); setAccountsReady(!accErr);
+      setAccounts(accs || []); setAccountsReady(!accErr); setBudgetReady(!budgetErr);
       if (hadPartner.current === false && p) {
         toast("You're linked! 🎉");
         confettiRef.current?.();
       }
       hadPartner.current = !!p;
     } else {
-      setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false);
+      setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false); setBudgetReady(false);
     }
     setLoading(false);
   }, [userId]);
@@ -132,6 +135,7 @@ export function DuoProvider({ userId, children }) {
       if (table === "accounts" && !accountsReady) return;
       if (OFFICE_TABLES.includes(table) && !officeReady) return;
       if (MONEY_TABLES.includes(table) && !moneyReady) return;
+      if (BUDGET_TABLES.includes(table) && !budgetReady) return;
       const filter = table === "couples" ? `id=eq.${couple.id}` : `couple_id=eq.${couple.id}`;
       ch.on("postgres_changes", { event: "INSERT", schema: "public", table, filter }, fanOut(table));
       ch.on("postgres_changes", { event: "UPDATE", schema: "public", table, filter }, fanOut(table));
@@ -153,7 +157,7 @@ export function DuoProvider({ userId, children }) {
     const onWake = () => { if (document.visibilityState === "visible") { load(); listeners.current.forEach((fn) => { try { fn({ table: "*", type: "RESYNC" }); } catch {} }); } };
     document.addEventListener("visibilitychange", onWake);
     return () => { document.removeEventListener("visibilitychange", onWake); supabase.removeChannel(ch); };
-  }, [couple?.id, userId, load, accountsReady, officeReady, moneyReady]);
+  }, [couple?.id, userId, load, accountsReady, officeReady, moneyReady, budgetReady]);
 
   // solo mode (or a profile row that hasn't landed yet): nothing to subscribe to — poll, but only while
   // the tab is actually on screen, and back off once it's clearly a long wait
@@ -189,7 +193,7 @@ export function DuoProvider({ userId, children }) {
     .sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))), [accounts, userId]);
 
   const value = useMemo(() => ({
-    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
     accountOf: (id) => (id ? accounts.find((a) => a.id === id) || null : null),
     tz: couple?.timezone || "Asia/Karachi",
     who: (uid) => (uid === userId ? "you" : "him"),
@@ -197,7 +201,7 @@ export function DuoProvider({ userId, children }) {
     letterOf: (uid) => initials(uid === userId ? me?.display_name : partner?.display_name),
     setConfetti: (fn) => { confettiRef.current = fn; },
     confetti: () => confettiRef.current?.(),
-  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, loading, loadError, theme, userId]);
+  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, loading, loadError, theme, userId]);
 
   return (
     <Ctx.Provider value={value}>

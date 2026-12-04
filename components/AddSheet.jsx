@@ -85,7 +85,11 @@ export default function AddSheet({ open, onClose, onSaved, mode0 = "general" }) 
   const item = v.item.trim();
   const missing = office ? !item : !v.cat;
   const needCat = !moment && n > 0 && missing;     // the amount is in, the category (or item) isn't: the button leads there
-  const valid = moment ? !!(tag || file || mNote.trim()) : n > 0 && !missing;
+  // a household expense must say what paid (plan v3: a card's budget counts only what it paid for); it starts on
+  // whatever you used last, so it's usually already there
+  const noPay = !moment && !office && accountsReady && myAccounts.length > 0 && !mine(v.acct);
+  const needPay = n > 0 && !missing && noPay;
+  const valid = moment ? !!(tag || file || mNote.trim()) : n > 0 && !missing && !noPay;
 
   async function saveOffice() {
     const row = { id: crypto.randomUUID(), couple_id: couple.id, user_id: me.id, item: item.slice(0, 120), amount: n, note: v.note.trim(), spent_on: v.day || today };
@@ -151,7 +155,7 @@ export default function AddSheet({ open, onClose, onSaved, mode0 = "general" }) 
     setBusy(false); reset(mode); onSaved?.(moment ? "moment" : "general");
   }
   // the one coloured button: it saves — or, when only the category (or item) is missing, takes you to it
-  const primary = () => (needCat ? setPart("cat") : save());
+  const primary = () => (needCat ? setPart("cat") : needPay ? setPart("pay") : save());
   const tabs = [["general", "General"], ...(officeOn ? [["office", "Office"]] : []), ["moment", "Moment"]];
 
   return (
@@ -187,8 +191,9 @@ export default function AddSheet({ open, onClose, onSaved, mode0 = "general" }) 
       {/* pinned: however tall the sheet gets on a small phone, the one coloured button never leaves the screen */}
       <div className="sheet-foot">
         {/* amount in, category missing: the button leads to the choices — and once they're showing, it waits for one */}
-        <button className="save-btn" disabled={busy || (needCat ? part === "cat" : !valid)} onClick={primary}>
-          {busy ? "saving…" : needCat ? (part === "cat" ? (office ? "say what it was ↑" : "pick what it was ↑") : "what was it? →") : office ? "Save to Office 💛" : "Save it 💛"}
+        <button className="save-btn" disabled={busy || (needCat ? part === "cat" : needPay ? part === "pay" : !valid)} onClick={primary}>
+          {busy ? "saving…" : needCat ? (part === "cat" ? (office ? "say what it was ↑" : "pick what it was ↑") : "what was it? →")
+            : needPay ? (part === "pay" ? "pick what paid ↑" : "what did you pay with? →") : office ? "Save to Office 💛" : "Save it 💛"}
         </button>
       </div>
     </Sheet>

@@ -78,3 +78,20 @@ describe("the accounts page's own name", () => {
     expect(walletNames({ me: { id: "z", display_name: "Zain", wallet_name: "Our big family pot" }, accounts }).tab).toBe("Zain");
   });
 });
+
+describe("the Budget page (budget step 2)", () => {
+  const me = { id: "z", display_name: "Zain", office_on: true }, partner = { id: "h", display_name: "Hamna" };
+  const card = { id: "c", owner_id: "z", kind: "card", tracked: true, archived: false };
+  it("is there once its tables exist, right after Spending", () => {
+    expect(ids(pagesFor({}))).not.toContain("budget"); // code ahead of its migration: no page
+    expect(ids(tabSlots(pagesFor({ budgetReady: true })).bar)).toEqual(["today", "spending", "budget", "feed"]);
+    expect(ids(pagesFor({ budgetReady: true })).slice(0, 3)).toEqual(["today", "spending", "budget"]); // the sidebar's Money group
+  });
+  it("with a wallet and office: Today · Spending · Budget · Wallet, and Office moves under More (told once)", () => {
+    const pages = pagesFor({ me, partner, accounts: [card], budgetReady: true });
+    const { bar, more } = tabSlots(pages);
+    expect(ids(bar)).toEqual(["today", "spending", "budget", "money"]);
+    expect(ids(more)[0]).toBe("office");
+    expect(ids(movedToMore(["today", "spending", "money", "office"], pages))).toEqual(["office"]);
+  });
+});

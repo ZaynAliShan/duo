@@ -89,13 +89,13 @@ const zp = await z.newPage(); watch(zp, "zain");
 await login(zp, "a@duo.test"); await calm(zp);
 
 console.log("Zain · 390×844 · switching office on");
-check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Feed|Goals|More", "before: Today · Spending · Feed · Goals · More, no Office anywhere");
+check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Feed|More", "before: Today · Spending · Budget · Feed · More, no Office anywhere");
 await zp.goto(BASE + "/us#settings"); await zp.waitForSelector("#office-switch"); await calm(zp);
 await zp.locator("#office-switch .cyc-share").click();
 await zp.waitForSelector(".tabbar .tab[data-pane='office']");
-check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Office|Feed|More", "after the switch: Today · Spending · Office · Feed · More");
+check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Office|More", "after the switch: Today · Spending · Budget · Office · More");
 await zp.waitForSelector(".moved-note");
-check((await zp.locator(".moved-note").innerText()).includes("Goals now live under More"), "a one-time note says Goals moved under More");
+{ const note = await zp.locator(".moved-note").innerText(); check(note.includes("Our feed now live under More"), "a one-time note says Our feed moved under More: " + note.replace(/\s+/g, " ")); }
 await gotIt(zp);
 await zp.locator(".tabbar .tab[data-pane='office']").click(); await zp.waitForURL("**/office"); await zp.waitForSelector(".of-page"); await calm(zp);
 check((await say(zp)).startsWith("This month the office has cost nothing yet."), "an empty month says so in the sentence");
@@ -289,7 +289,7 @@ console.log("Hamna · 1280×800");
 const hc = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const hp = await hc.newPage(); watch(hp, "hamna");
 await login(hp, "b@duo.test"); await calm(hp);
-check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).slice(0, 3).join("|") === "Today|Spending|Office", "her sidebar: Money holds Spending and Office");
+check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).slice(0, 4).join("|") === "Today|Spending|Budget|Office", "her sidebar: Money holds Spending, Budget and Office");
 check(await hp.locator(".office-tile").count() === 1, "her Today has the Office tile too");
 await hp.locator(".side .navitem", { hasText: "Office" }).click(); await hp.waitForSelector(".of-day"); await calm(hp);
 check((await hp.locator(".of-whose").innerText()).includes(`${zProf.display_name}'s office money`), "one line says whose page it is");
