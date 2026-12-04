@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import { acctEmoji } from "@/components/AccountForm";
 import { IncomeSheet, MoveSheet, BankSheet, CardSheet, WALLET_COLORS } from "@/components/MoneySheets";
+import StatementUpload from "@/components/StatementUpload";
 import { fetchMoney, trackedOf } from "@/lib/queries/money";
 import { balanceOf, flowOf, nextCheckOf, checkDue, shortDay } from "@/lib/balance";
 import { officeFmt } from "@/lib/office";
@@ -83,6 +84,8 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
   const order = [...tracked.filter((a) => a.id !== front.id).reverse(), front];
   const isMine = front.owner_id === me.id;
   const b = bals[front.id];
+  // the front card's bank numbers, newest first (a few)
+  const sts = d.statements.filter((s) => s.account_id === front.id).sort((x, y) => y.period_end.localeCompare(x.period_end) || String(y.created_at).localeCompare(String(x.created_at))).slice(0, 4);
 
   /* the shuffle: measure every card, let React reorder them, then animate each from where it was (FLIP) */
   const cardRefs = useRef({}), underRef = useRef(), flip = useRef(null);
@@ -142,7 +145,7 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
       <LoadError error={error} onRetry={refresh} what="the latest" />
       {!iOwn && owners.length === 1 && <div className="of-whose">{nameOf(owners[0])} keeps these up to date — you can see everything 💛</div>}
       <div className="acc-sum"><span className="k">about, across {tracked.length} {tracked.length === 1 ? "account" : "accounts"}</span><span className="v"><i>Rs</i>{Math.round(total).toLocaleString("en-PK")}</span></div>
-      {due.length > 0 && <div className="acc-remind" role="status">🧾 <span><b>Balance check time.</b> {due.length === 1 ? `${due[0].name}: tap it` : "Tap an account 🧾"} and type what the bank says.</span></div>}
+      {due.length > 0 && <div className="acc-remind" role="status">🧾 <span><b>Balance check time.</b> {due.length === 1 ? `${due[0].name}: add a statement` : "Tap an account 🧾 and add a statement"}, or type what the bank says.</span></div>}
 
       <div className="wallet" role="list" aria-label="your accounts — tap one to bring it to the front">
         {order.map((a) => {
@@ -173,8 +176,10 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
             {isMine && <button type="button" className="chipbtn" onClick={() => setSheet({ kind: "bank", acct: front })}>the bank says…</button>}
           </div>
         </> : <div className="wu-ev"><span>{isMine ? "give it a starting balance to see it here" : "no starting balance yet"}</span><span /></div>}
-        {isMine && <div className="wu-links"><button type="button" className="link-btn" onClick={() => setSheet({ kind: "card", acct: front })}>this card ✎</button>
-          {b?.start.statement && <RemoveCheck st={b.start.statement} />}</div>}
+        {isMine && <div className="wu-links"><StatementUpload acct={front} /><button type="button" className="link-btn" onClick={() => setSheet({ kind: "card", acct: front })}>this card ✎</button></div>}
+        {sts.length > 0 && <div className="wu-sts">{sts.map((s) => (
+          <div key={s.id} className="wu-st"><span>{s.entered === "read" ? `🧾 statement · ${s.period_start ? shortDay(s.period_start) + " – " : ""}${shortDay(s.period_end)}` : `you typed ${officeFmt(Number(s.closing_balance))} · ${shortDay(s.period_end)}`}</span>{isMine && <RemoveCheck st={s} />}</div>
+        ))}</div>}
       </div>
 
       <section className="sp-card acc-flow">
@@ -209,15 +214,16 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
   );
 }
 
-/** Take the bank's latest number back out (two taps): the balance goes back to the one before it. */
+/** Take a bank number back out (two taps): the balance goes back to the one before it. A statement read from a file
+ *  also takes out everything it added and puts matched entries back on the card they were on (remove_statement). */
 function RemoveCheck({ st }) {
   const { supabase, toast } = useDuo();
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 6000); return () => clearTimeout(t); }, [armed]);
   async function go() {
     if (!armed) { setArmed(true); return; }
-    const { error } = await supabase.from("statements").delete().eq("id", st.id);
-    if (error) toast("couldn't remove it — " + error.message); else toast(`the ${shortDay(st.period_end)} number is gone 💛`);
+    const { error } = st.entered === "read" ? await supabase.rpc("remove_statement", { p_id: st.id }) : await supabase.from("statements").delete().eq("id", st.id);
+    if (error) toast("couldn't remove it — " + error.message); else toast(st.entered === "read" ? "statement removed — everything it added is gone 💛" : `the ${shortDay(st.period_end)} number is gone 💛`);
   }
-  return <button type="button" className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={go}>{armed ? "really? tap again 🥺" : `remove the ${shortDay(st.period_end)} number`}</button>;
+  return <button type="button" className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={go}>{armed ? "really? tap again 🥺" : "remove"}</button>;
 }

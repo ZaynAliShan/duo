@@ -261,6 +261,54 @@ console.log("balances, income and moving money (money plan, step 4)");
   check(stGone?.length === 1, "A can take their own bank number back out");
 }
 
+console.log("statements read from a file (money plan, step 5)");
+{
+  const day = today;
+  const { data: aExp2 } = await A.from("entries").insert({ couple_id: cid, user_id: aId, kind: "expense", amount: 1220, category_id: cats[0].id, happened_at: new Date().toISOString() }).select().single();
+  const p = { account_id: aCard.id, format: "faysal", tail: "1234", period_start: day, period_end: day, opening: 100, closing: 2080,
+    matched: [{ table: "entries", id: aExp2.id }],
+    entries: [{ amount: 650.4, category_id: cats[0].id, note: "made up cafe", happened_at: new Date().toISOString() }],
+    office: [{ item: "made up paper", amount: 99.5, spent_on: day }],
+    income: [{ amount: 5000, source_label: "Income", received_on: day }],
+    moves: [{ kind: "cash_out", to_account: aCash.id, amount: 1000, moved_on: day }, { kind: "sent", amount: 50, moved_on: day, note: "made up" }],
+    rules: [{ pattern: "madeupcafe", answer: "general", category_id: cats[0].id }], ignored: ["x"] };
+  const { error: bApply } = await B.rpc("apply_statement", { p });
+  check(!!bApply, "B cannot add a statement to A's card");
+  const { error: cApply } = await C.rpc("apply_statement", { p });
+  check(!!cApply, "C cannot add a statement to A's card");
+  const { data: stId, error: aApply } = await A.rpc("apply_statement", { p });
+  check(!aApply && !!stId, "A adds a statement to their own card in one go" + (aApply ? " — " + aApply.message : ""));
+  const [{ data: e1 }, { data: e2 }, { data: o1 }, { data: i1 }, { data: m1 }] = await Promise.all([
+    A.from("entries").select("statement_id,account_id,source").eq("id", aExp2.id).single(),
+    A.from("entries").select("amount,source").eq("statement_id", stId).eq("source", "statement"),
+    A.from("office_expenses").select("amount").eq("statement_id", stId), A.from("income").select("amount").eq("statement_id", stId), A.from("account_moves").select("kind,from_account").eq("statement_id", stId)]);
+  check(e1?.statement_id === stId && e1?.account_id === aCard.id && e1?.source === "manual", "the matched entry is linked and moved onto the card, still yours");
+  check(e2?.length === 1 && Number(e2[0].amount) === 650 && o1?.length === 1 && Number(o1[0].amount) === 99.5 && i1?.length === 1 && m1?.length === 2 && m1.every((m) => m.from_account === aCard.id),
+    "it added the new expense (whole rupees), office item (paisa), income and both moves from the card");
+  const { error: again } = await A.rpc("apply_statement", { p: { ...p, matched: [] } });
+  check(!!again && /already added/.test(again.message), "the same statement can't be added twice");
+  const { error: steal } = await A.rpc("apply_statement", { p: { ...p, period_end: "2026-01-02", matched: [{ table: "entries", id: aExp2.id }] } });
+  check(!!steal, "a row already on a statement can't be matched again (and nothing half-happens)");
+  const { data: halfSt } = await A.from("statements").select("id").eq("period_end", "2026-01-02");
+  check(!halfSt?.length, "…the failed one left no statement behind");
+  const { data: bEntryMatch } = await B.from("entries").insert({ couple_id: cid, user_id: bId, kind: "expense", amount: 5, category_id: cats[0].id }).select().single();
+  const { error: theirRow } = await A.rpc("apply_statement", { p: { ...p, period_end: "2026-01-03", entries: [], office: [], income: [], moves: [], matched: [{ table: "entries", id: bEntryMatch.id }] } });
+  check(!!theirRow, "A cannot match B's entry onto a statement");
+  const { data: rulesB } = await B.from("merchant_rules").select("id");
+  const { data: rulesA } = await A.from("merchant_rules").select("pattern");
+  check(!rulesB?.length && rulesA?.length === 1, "remembered answers are A's alone");
+  const { error: bRemove } = await B.rpc("remove_statement", { p_id: stId });
+  const { data: stStill } = await A.from("statements").select("id").eq("id", stId);
+  check(!!bRemove && stStill?.length === 1, "B cannot remove A's statement");
+  const { error: aRemove } = await A.rpc("remove_statement", { p_id: stId });
+  const [{ data: e1b }, { data: gone1 }, { data: gone2 }, { data: gone3 }] = await Promise.all([
+    A.from("entries").select("statement_id,account_id").eq("id", aExp2.id).single(), A.from("entries").select("id").eq("source", "statement"),
+    A.from("office_expenses").select("id").eq("item", "made up paper"), A.from("account_moves").select("id").eq("note", "made up").eq("amount", 50)]);
+  check(!aRemove && e1b?.statement_id === null && e1b?.account_id === null && !gone1?.length && !gone2?.length && !gone3?.length,
+    "removing it takes out what it added and puts the matched entry back as it was");
+  await A.from("entries").delete().eq("id", aExp2.id); await B.from("entries").delete().eq("id", bEntryMatch.id);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall good — a third account sees nothing 💛");
 // cleanup
 for (const c of [A, B, C]) { const id = (await c.auth.getUser()).data.user.id; await admin.auth.admin.deleteUser(id); }

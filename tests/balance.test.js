@@ -46,6 +46,11 @@ describe("balances", () => {
     expect(b.start.statement.id).toBe("st2");
     expect(b.amount).toBe(950); // 1200 − 200 − 50
   });
+  it("a statement older than the starting balance doesn't replace it", () => {
+    const old = { id: "old", account_id: "b", period_end: "2026-01-05", closing_balance: "1", entered: "read", created_at: "1" };
+    expect(startOf(bank, [old]).statement).toBeNull();
+    expect(balanceOf(bank, { ...rows, statements: [old] }).amount).toBe(1000.25);
+  });
   it("a statement read from a file still counts its last three days", () => {
     const st = { id: "st", account_id: "b", period_end: "2026-01-17", closing_balance: "1000", entered: "read", created_at: "1" };
     expect(startOf(bank, [st]).after).toBe("2026-01-14");

@@ -59,7 +59,7 @@ function Story({ d, today }) {
         });
       }
     }
-    const days = [...new Set(d.entries.map((e) => e.k))].sort();
+    const days = [...new Set(d.entries.filter((e) => e.source !== "statement").map((e) => e.k))].sort();
     let longest = 0, run = 0, prev = null;
     days.forEach((k) => { run = prev && differenceInCalendarDays(fromKey(k), fromKey(prev)) === 1 ? run + 1 : 1; longest = Math.max(longest, run); prev = k; });
     const done = d.goals.filter((g) => g.completed_at).length;

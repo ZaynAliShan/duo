@@ -150,7 +150,7 @@ export default function AppShell({ children }) {
       </div>
 
       {/* one coloured button per screen: bringing in a sheet has its own */}
-      {!pathname.startsWith("/office/import") && <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>}
+      {!pathname.startsWith("/office/import") && !pathname.startsWith("/accounts/statement") && <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>}
       {moved && (
         <button className="moved-note" onClick={gotIt}>
           {listOf(moved)} now live under <b>More</b> 💛<small>got it</small>

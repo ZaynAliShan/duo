@@ -118,8 +118,8 @@ try {
   const { data: diffRow } = await admin.from("entries").select("amount,account_id").eq("account_id", A2.id).single();
   check(Number(diffRow?.amount) === 501, "the difference was logged once as a General expense, on that card");
   check(!(await z.locator(".acc-remind").count()), "the reminder clears once the bank's number is in");
-  check((await z.locator(".wu-links").innerText()).includes("remove the"), "the bank's number can be taken back out");
-  await z.locator(".wu-links .link-btn", { hasText: "remove the" }).click(); await z.locator(".wu-links .link-btn", { hasText: "really" }).click(); await z.waitForTimeout(1200);
+  check((await z.locator(".wu-sts").innerText()).includes("you typed"), "the bank's number is listed under the card and can be taken back out");
+  await z.locator(".wu-st .link-btn", { hasText: "remove" }).first().click(); await z.locator(".wu-st .link-btn", { hasText: "really" }).click(); await z.waitForTimeout(1200);
   check((await z.locator(".acc-remind").count()) === 1, "…and then the reminder is back");
   check(await noSideScroll(z), "no sideways scroll");
 

@@ -33,7 +33,7 @@ export default function TodayPage() {
     if (!couple) return null;
     const [entries, streakDays, checkins, streaks, answers, questions, goals, contribs, marks, notes, cycles, pings, office] = await Promise.all([
       supabase.from("entries").select("*").eq("couple_id", couple.id).gte("happened_at", since).order("happened_at", { ascending: false }),
-      supabase.from("entries").select("happened_at").eq("couple_id", couple.id).order("happened_at", { ascending: false }).limit(5000),
+      supabase.from("entries").select("happened_at").eq("couple_id", couple.id).neq("source", "statement").order("happened_at", { ascending: false }).limit(5000),
       supabase.from("checkins").select("*").eq("couple_id", couple.id).eq("day", today),
       supabase.rpc("checkin_streaks"), // both streaks, computed where all rows are visible (RLS hides the partner's days from us)
       supabase.from("answers").select("*").eq("couple_id", couple.id).eq("day", today),
