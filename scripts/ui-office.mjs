@@ -238,7 +238,7 @@ console.log("Today, Spending, export");
 await zp.goto(BASE + "/today"); await zp.waitForSelector(".office-tile"); await zp.waitForTimeout(1600);
 const { data: monthRows } = await admin.from("office_expenses").select("amount,spent_on").eq("couple_id", couple.id).gte("spent_on", month + "-01");
 const mTot = monthRows.reduce((t, x) => t + Number(x.amount), 0), tRows = monthRows.filter((x) => x.spent_on === today);
-const tile = (await zp.locator(".office-tile").innerText()).replace(/\s+/g, " ");
+const tile = await zp.locator(".office-tile").getAttribute("aria-label") + " " + (await zp.locator(".office-tile").innerText()).replace(/\s+/g, " ");
 check(tile.includes(fmt(mTot)) && tile.includes(`${tRows.length} item`), `Today's Office tile: ${fmt(mTot)} this month, ${tRows.length} items today`);
 await zp.screenshot({ path: `${OUT}/04_today_390.png` });
 await zp.goto(BASE + "/office"); await zp.waitForSelector(".of-day"); await calm(zp);

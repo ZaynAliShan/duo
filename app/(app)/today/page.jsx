@@ -7,31 +7,40 @@ import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
 import Photo from "@/components/Photo";
 import { heartPop } from "@/components/Confetti";
-import { fmt, dayKey, todayKey, fromKey, keyOf, greeting, dayNumber, ago } from "@/lib/format";
+import { fmt, dayKey, todayKey, fromKey, keyOf, dayNumber, ago } from "@/lib/format";
 import { MOODS } from "@/lib/palette";
 import { copy } from "@/lib/copy";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { buildModel, cycleInfo, PHASES } from "@/lib/cycle";
 import { periodOf, inPeriod, byDay, byCategory, sumOf } from "@/lib/spend";
-import { acctEmoji } from "@/components/AccountForm";
 import { fetchMoney, trackedOf } from "@/lib/queries/money";
 import { balanceOf, checkDue } from "@/lib/balance";
+import { walletNames, trackedOwners } from "@/lib/nav";
+import { hourIn, skyOf, GREETINGS, nextThing, inDays } from "@/lib/sky";
+import TodaySky from "@/components/TodaySky";
+import Roll from "@/components/Roll";
 
 const DAYS_BACK = 70;
 
 export default function TodayPage() {
-  const { supabase, me, partner, couple, tz, toast, categories, officeReady } = useDuo();
+  const { supabase, me, partner, couple, tz, toast, categories, accounts, officeReady } = useDuo();
   const officeShown = officeReady && !!(me?.office_on || partner?.office_on);
   const router = useRouter();
-  const [greet, setGreet] = useState("Hello, you two 💛");
-  useEffect(() => { setGreet(greeting(tz)); }, [tz]);
+  // which part of the day it is, in the couple's timezone — set after mount (the server doesn't know the hour) and
+  // looked at again every few minutes; "?sky=night" overrides it, for looking at the four skies and for the tests
+  const [tod, setTod] = useState("day");
+  useEffect(() => {
+    const forced = new URLSearchParams(window.location.search).get("sky");
+    const set = () => setTod(GREETINGS[forced] ? forced : skyOf(hourIn(tz)));
+    set(); const t = setInterval(set, 5 * 60 * 1000); return () => clearInterval(t);
+  }, [tz]);
   const today = todayKey(tz);
   // one stable window per day — a fresh ISO string on every render would be a silent dependency
   const since = useMemo(() => subDays(fromKey(today), DAYS_BACK).toISOString(), [today]);
 
-  const [d, refresh, error] = useLive(["entries", "checkins", "answers", "goals", "goal_contributions", "calendar_marks", "notes", "cycles", "profiles", "pings", "office_expenses"], async () => {
+  const [d, refresh, error] = useLive(["entries", "checkins", "answers", "goals", "calendar_marks", "notes", "cycles", "profiles", "pings", "office_expenses"], async () => {
     if (!couple) return null;
-    const [entries, streakDays, checkins, streaks, answers, questions, goals, contribs, marks, notes, cycles, pings, office] = await Promise.all([
+    const [entries, streakDays, checkins, streaks, answers, questions, goals, marks, notes, cycles, pings, office] = await Promise.all([
       supabase.from("entries").select("*").eq("couple_id", couple.id).gte("happened_at", since).order("happened_at", { ascending: false }),
       supabase.from("entries").select("happened_at").eq("couple_id", couple.id).neq("source", "statement").order("happened_at", { ascending: false }).limit(5000),
       supabase.from("checkins").select("*").eq("couple_id", couple.id).eq("day", today),
@@ -39,7 +48,6 @@ export default function TodayPage() {
       supabase.from("answers").select("*").eq("couple_id", couple.id).eq("day", today),
       supabase.from("questions").select("id,text").order("id"),
       supabase.from("goals").select("*").eq("couple_id", couple.id).order("sort").order("created_at"),
-      supabase.from("goal_contributions").select("*").eq("couple_id", couple.id),
       supabase.from("calendar_marks").select("*").eq("couple_id", couple.id),
       supabase.from("notes").select("*").eq("couple_id", couple.id).order("created_at", { ascending: false }).limit(20),
       supabase.from("cycles").select("*").eq("couple_id", couple.id),
@@ -48,11 +56,16 @@ export default function TodayPage() {
       officeShown ? supabase.from("office_expenses").select("amount,spent_on").eq("couple_id", couple.id).gte("spent_on", today.slice(0, 7) + "-01").limit(5000) : Promise.resolve({ data: [] }),
     ]);
     return { entries: must(entries), streakDays: must(streakDays), checkins: must(checkins), streaks: must(streaks), answers: must(answers), questions: must(questions),
-      goals: must(goals), contribs: must(contribs), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings), office: must(office) };
+      goals: must(goals), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings), office: must(office) };
   }, [today, officeShown]);
 
   const [ciOpen, setCiOpen] = useState(false);
-  const [pingTxt, setPingTxt] = useState(copy.pingBtn);
+  const [usOpen, setUsOpen] = useState(false);     // both check-ins, large
+  const [pingTxt, setPingTxt] = useState(null);    // what the ping button says for a moment after sending
+  const [pingKey, setPingKey] = useState(0);       // bumps → a bird carries a heart across the sky
+  const [selDay, setSelDay] = useState(null);      // the day tapped in the week's bars
+  const stripRef = useRef(), qRef = useRef();
+  const wallet = useWallet(today);
 
   const view = useMemo(() => {
     if (!d) return null;
@@ -65,7 +78,6 @@ export default function TodayPage() {
     const wk = periodOf("week", today), wkRows = inPeriod(d.entries.filter((e) => e.kind === "expense").map((e) => ({ ...e, k: dayKey(e.happened_at, tz) })), wk);
     const topId = byCategory(wkRows)[0]?.id, topCat = topId ? categories.find((c) => c.id === topId) || { name: "Other", emoji: "🌀" } : null;
     const week = { total: sumOf(wkRows), days: byDay(wkRows, wk, today), top: topCat };
-    const savedToday = d.contribs.filter((c) => isToday(c.created_at)).reduce((s, c) => s + Number(c.amount), 0);
     // logging streak — consecutive days (couple tz) with ≥1 entry by either partner (full history, not the feed window)
     const days = new Set(d.streakDays.map((e) => dayKey(e.happened_at, tz)));
     let streak = 0, cur = days.has(today) ? T : subDays(T, 1);
@@ -73,6 +85,8 @@ export default function TodayPage() {
     const streakOf = (uid) => d.streaks.find((s) => s.user_id === uid)?.streak || 0;
     const myCi = d.checkins.find((c) => c.user_id === me.id) || null;
     const theirCi = partner ? d.checkins.find((c) => c.user_id === partner.id) || null : null;
+    // their check-in stays hidden until you post yours, but its plain "checked in" moment is in the feed: enough to say "X checked in"
+    const theirPosted = !!theirCi || (!!partner && d.entries.some((e) => e.user_id === partner.id && e.kind === "moment" && e.moment_tag === "checked in" && isToday(e.happened_at)));
     // question of the day: a rotation, not a hash — no repeats until the whole pool has been asked
     const q = d.questions.length ? d.questions[dayNumber(today) % d.questions.length] : null;
     const myA = d.answers.find((a) => a.user_id === me.id) || null;
@@ -98,9 +112,6 @@ export default function TodayPage() {
     }
     d.goals.filter((g) => g.target_date && !g.completed_at).forEach((g) => push(g.emoji, g.name, fromKey(g.target_date)));
     cds.sort((a, b) => a.n - b.n);
-    // jars
-    const savedBy = {}; d.contribs.forEach((c) => { savedBy[c.goal_id] = (savedBy[c.goal_id] || 0) + Number(c.amount); });
-    const jars = d.goals.map((g) => ({ ...g, saved: savedBy[g.id] || 0, pct: Math.min(100, Math.round((savedBy[g.id] || 0) / Number(g.target_amount) * 100)) }));
     const teaser = partner ? d.notes.find((n) => n.user_id === partner.id) : null;
     // your own cycle, if you track one: shown whether or not you share it (the cycle page is under More now)
     let myCyc = null;
@@ -111,203 +122,237 @@ export default function TodayPage() {
     const lastPing = partner ? d.pings.find((p) => p.from_user === partner.id) || null : null;
     const offToday = d.office.filter((x) => x.spent_on === today);
     const office = { total: d.office.reduce((s, x) => s + Number(x.amount), 0), n: offToday.length, today: offToday.reduce((s, x) => s + Number(x.amount), 0) };
-    return { week, office, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, myCyc, lastPing };
+    return { week, office, spent, mine, streak, myCi, theirCi, theirPosted, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), teaser, cyc, myCyc, lastPing };
   }, [d, today, me?.id, partner?.id, categories]);
 
   async function ping(e) {
-    heartPop(e.currentTarget);
+    if (e?.currentTarget) heartPop(e.currentTarget);
     const { error } = await supabase.from("pings").insert({ couple_id: couple.id, from_user: me.id });
-    setPingTxt(error ? "that didn't send — try again 💛" : copy.pingSent(partner?.display_name || "they"));
-    setTimeout(() => setPingTxt(copy.pingBtn), 2400);
+    if (!error) setPingKey((k) => k + 1);
+    const said = error ? "that didn't send — try again 💛" : copy.pingSent(partner?.display_name || "they");
+    setPingTxt(said); toast(said);
+    setTimeout(() => setPingTxt(null), 2400);
   }
+  // a ping from your partner you haven't seen on this device yet: the bird flies once
+  const lastPingId = view?.lastPing?.id;
+  useEffect(() => {
+    if (!lastPingId) return;
+    try { if (localStorage.getItem("duo-ping-seen") === String(lastPingId)) return; localStorage.setItem("duo-ping-seen", String(lastPingId)); } catch {}
+    const t = setTimeout(() => setPingKey((k) => k + 1), 700); return () => clearTimeout(t);
+  }, [lastPingId]);
 
-  if (!view) return <><div className="greeting">{greet}</div><LoadError error={error} onRetry={refresh} what="today" /></>;
   const pName = partner?.display_name || "your person";
-  const first = (s) => (s || "?").trim().split(" ")[0];
+  const first = (n) => (n || "?").trim().split(" ")[0];
+  const greet = GREETINGS[tod], dateLine = format(fromKey(today), "EEEE, d MMMM");
+
+  // the two of you, always in the same order on both phones; the bubble over each is today's check-in
+  const bubbleOf = (p) => {
+    const mine = p.id === me.id;
+    if (mine) return view?.myCi
+      ? { id: "zFrame", cls: view.myCi.photo_path ? "pic" : "", text: view.myCi.mood || "✓", photo: view.myCi.photo_path, label: "your check-in for today — tap to change it", onClick: () => setCiOpen(true) }
+      : { id: "zFrame", cls: "wait mine", text: "＋", label: "add your check-in", onClick: () => setCiOpen(true) };
+    if (view?.theirCi) return { id: "hFrame", cls: view.theirCi.photo_path ? "pic" : "", text: view.theirCi.mood || "✓", photo: view.theirCi.photo_path, label: `${pName}'s check-in for today`, onClick: () => setUsOpen(true) };
+    // hidden until you post yours; "blurred" is kept as the name for "you can't see it"
+    return view?.theirPosted && !view.myCi
+      ? { id: "hFrame", cls: "blurred hid", text: "🙈", label: `${pName} checked in — add yours to see it`, onClick: () => setCiOpen(true) }
+      : { id: "hFrame", cls: "blurred wait", text: "···", label: `${pName} hasn't checked in yet`, onClick: () => (view?.myCi ? setUsOpen(true) : setCiOpen(true)) };
+  };
+  const people = [me, partner].filter(Boolean).sort((x, y) => (x.id < y.id ? -1 : 1))
+    .map((p) => ({ id: p.id, name: first(p.display_name), color: p.avatar_color || (p.id === me.id ? "#E8846B" : "#7FA477"), avatar: p.avatar_url, bubble: bubbleOf(p), onPhoto: () => setUsOpen(true) }));
+  const nextDate = view?.cds[0];
+  const sky = (
+    <TodaySky tod={tod} greet={greet} dateLine={dateLine} people={people} streak={view?.streak || 0} pingKey={pingKey}
+      pingLine={view?.lastPing ? copy.pingFrom(first(pName), ago(view.lastPing.created_at)) : null}
+      heart={partner ? { label: `send ${first(pName)} a 💛 ping`, onClick: ping } : null}
+      caption={view?.theirCi?.note || null}
+      mailbox={partner ? { emptyLabel: `no note from ${first(pName)} right now — open the corkboard`, onEmpty: () => router.push("/notes") } : null}
+      note={view?.teaser ? { from: first(pName), text: view.teaser.kind === "list" ? `${view.teaser.title || "a list"} 🧺` : view.teaser.body, onOpen: () => router.push("/notes") } : null}
+      sign={nextDate ? { top: `${nextDate.emoji} ${nextDate.label}`, bottom: inDays(nextDate.n), label: `${nextDate.label}, ${inDays(nextDate.n)} — open the calendar`, onClick: () => router.push("/cal") }
+        : { top: "what's next?", bottom: "＋ add a date", label: "add a date to look forward to", onClick: () => router.push("/cal/fin") }} />
+  );
+  if (!view) return <div className="td">{sky}<div className="td-body"><LoadError error={error} onRetry={refresh} what="today" /></div></div>;
+
+  // the one thing to do next, and the one coloured button that does it
+  const due = wallet?.due[0]?.a.name || null;
+  const next = nextThing({ hasPartner: !!partner, partnerName: first(pName), myCheckin: view.myCi, theirCheckinPosted: view.theirPosted, question: view.q, myAnswer: view.myA, theirAnswer: !!view.theirA, dueCard: due });
+  const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const toQuestion = () => { qRef.current?.scrollIntoView({ inline: "start", block: "nearest", behavior: still() ? "auto" : "smooth" }); setTimeout(() => qRef.current?.querySelector("input")?.focus({ preventScroll: true }), 380); };
+  const doNext = { invite: () => router.push("/waiting"), checkin: () => setCiOpen(true), question: toQuestion, wallet: () => router.push("/accounts"), ping }[next.kind];
+
+  // money: the week is the headline; tap a day's bar to read that day
+  const days = view.week.days, max = Math.max(1, ...days.map((x) => x.amt)), sel = days.find((x) => x.k === selDay) || null;
+  const dayLine = sel ? <>{sel.k === today ? "today" : format(fromKey(sel.k), "EEEE")} · <b>{sel.amt ? fmt(sel.amt) : "nothing spent"}</b></>
+    : view.week.total ? <>today <b>{fmt(view.spent)}</b>{view.week.top ? <> · mostly {view.week.top.emoji} {view.week.top.name}</> : null}</> : copy.spentNothing;
+  const month = format(fromKey(today), "MMMM");
 
   return (
-    <>
-      <div className="greeting">{greet}</div>
-      <div className="date-line">{format(fromKey(today), "EEEE, d MMMM yyyy")}</div>
-      <LoadError error={error} onRetry={refresh} what="the latest" />
-      {view.lastPing && <div className="q-hidden" style={{ marginBottom: 10 }}>{copy.pingFrom(first(pName), ago(view.lastPing.created_at))}</div>}
-
-      {/* the money card: one tile per money page (Spending now; accounts and office join with their pages) */}
-      <div className="money-card">
-        <button className="week-tile" onClick={() => router.push("/spending")} aria-label={`This week you two spent ${fmt(view.week.total)}, ${fmt(view.spent)} of it today — open Spending`}>
-          <div className="row-top"><span className="label">💸 This week</span><span className="go">spending →</span></div>
-          <div className="wt-mid">
-            <div>
-              <div className="big"><CountUp n={view.week.total} /></div>
-              <div className="sub">{view.week.total ? <>today <b>{fmt(view.spent)}</b>{view.week.top ? <> · mostly {view.week.top.emoji} {view.week.top.name}</> : null}</> : copy.spentNothing}</div>
-            </div>
-            <WeekBars days={view.week.days} today={today} />
-          </div>
-        </button>
-        <AccountsTile today={today} />
-        {officeShown && (
-          <button className="week-tile office-tile" onClick={() => router.push("/office")} aria-label={`Office this month: ${fmt(view.office.total)} — open Office`}>
-            <div className="row-top"><span className="label">🏢 Office · {format(fromKey(today), "MMMM")}</span><span className="go">office →</span></div>
-            <div className="big"><CountUp n={view.office.total} /></div>
-            <div className="sub">{view.office.n ? <>today <b>{fmt(view.office.today)}</b> · {view.office.n} {view.office.n === 1 ? "item" : "items"}</> : "nothing for the office today"}</div>
-          </button>
-        )}
-      </div>
-
-      <div className="today-grid">
-        <div className="col-side">
-          <div className="checkin">
-            <h4>Us, today 📸</h4>
-            <div className="ci-frames">
-              {/* partner */}
-              <div className="ci-col">
-                <div className="ci-name" style={{ color: "var(--him-text)" }}>{partner ? first(pName) : "them"} today</div>
-                <div className={"ci-ringwrap" + (view.theirStreak > 0 && view.theirCi ? " lit" : "")}>
-                  <button className={"ci-frame" + (view.theirCi ? "" : " blurred")} id="hFrame"
-                    aria-label={view.theirCi ? `${pName}'s check-in for today` : `${pName}'s check-in — blurred until you add yours`}
-                    onClick={(e) => (view.myCi ? heartPop(e.currentTarget) : partner && setCiOpen(true))}>
-                    {view.theirCi ? (
-                      <div className="ci-photo" style={{ background: "linear-gradient(150deg,var(--sage),var(--sky))" }}>
-                        {view.theirCi.photo_path ? <Photo bucket="checkins" path={view.theirCi.photo_path} /> : view.theirCi.mood}
-                      </div>
-                    ) : (
-                      <div className="ci-photo" style={{ background: "linear-gradient(150deg,var(--sage),var(--sky))" }}>😶‍🌫️</div>
-                    )}
-                    {!view.theirCi && <div className="ci-lock"><span className="lk">🙈</span>{partner ? (view.myCi ? "not posted yet" : copy.checkInLock) : "waiting for them"}</div>}
-                    {view.theirCi?.mood && view.theirCi.photo_path && <span className="ci-mood">{view.theirCi.mood}</span>}
-                  </button>
-                </div>
-                <div className="ci-cap">{view.theirCi ? (view.theirCi.note ? `“${view.theirCi.note}”` : "checked in ✓") : "· · ·"}</div>
-                <div className="ci-streak">{view.theirStreak ? `🔥 ${view.theirStreak}-day streak` : " "}</div>
-              </div>
-              {/* me */}
-              <div className="ci-col">
-                <div className="ci-name" style={{ color: "var(--you-text)" }}>{first(me.display_name)} today</div>
-                <div className={"ci-ringwrap" + (view.myCi ? " lit" : "")}>
-                  <button className="ci-frame" id="zFrame" aria-label={view.myCi ? "Your check-in for today — tap to change it" : "Add your check-in"} onClick={() => setCiOpen(true)}>
-                    {view.myCi ? (
-                      <div className="ci-photo" style={{ background: "linear-gradient(150deg,var(--peach),var(--butter))" }}>
-                        {view.myCi.photo_path ? <Photo bucket="checkins" path={view.myCi.photo_path} /> : view.myCi.mood}
-                      </div>
-                    ) : (
-                      <div className="ci-photo"><span className="ci-add-ico">＋</span><span className="ci-add-txt">add your today</span></div>
-                    )}
-                    {view.myCi?.mood && view.myCi.photo_path && <span className="ci-mood">{view.myCi.mood}</span>}
-                  </button>
-                </div>
-                <div className="ci-cap">{view.myCi ? (view.myCi.note ? `“${view.myCi.note}”` : "checked in ✓") : " "}</div>
-                {view.myStreak > 0 && <div className="ci-streak">🔥 {view.myStreak}-day streak</div>}
-                {partner && <button className="ci-ping" onClick={ping}>{pingTxt}</button>}
-              </div>
-            </div>
-          </div>
-
-          <Qotd q={view.q} myA={view.myA} theirA={view.theirA} today={today} />
+    <div className="td">
+      {sky}
+      <div className="td-body">
+        <LoadError error={error} onRetry={refresh} what="the latest" />
+        <div className="td-act">
+          <div className="t">{next.title}<small>{next.sub}</small></div>
+          <button className="save-btn td-go" onClick={doNext}>{next.kind === "ping" && pingTxt ? "sent 💛" : next.button}</button>
         </div>
 
-        <div className="col-side">
-          <div className="cd-strip">
-            {view.cds.map((c, i) => <span key={i} className="cd-pill">{c.emoji} {c.label} · <b>{c.n === 0 ? "today 🎉" : c.n === 1 ? "tomorrow" : `in ${c.n} days`}</b></span>)}
-            <Link href="/cal/fin" className="cd-pill add">＋ add a date</Link>
-          </div>
-
-          {view.myCyc?.stale && (
-            <button className="cyc-partner cyc-mine" style={{ "--ph": "var(--rose)" }} onClick={() => router.push("/cycle")} aria-label="Your cycle — log your last period to see your phase">
-              <span className="cp-emoji">🌸</span>
-              <span className="cp-txt"><b>You · it's been a while</b><span>log when your last period started and your phase shows here again</span></span>
-              <span className="go">→</span>
-            </button>
-          )}
-          {view.myCyc && !view.myCyc.stale && (
-            <button className="cyc-partner cyc-mine" style={{ "--ph": view.myCyc.meta.arc }} onClick={() => router.push("/cycle")} aria-label={`Your cycle: ${view.myCyc.meta.name} phase, day ${view.myCyc.info.day} — open your cycle page`}>
-              <span className="cp-emoji">{view.myCyc.meta.e}</span>
-              <span className="cp-txt"><b>You · {view.myCyc.meta.name.toLowerCase()} phase, day {view.myCyc.info.day}</b><span>{view.myCyc.meta.feel}</span>{!me.cycle_shared && <span className="cp-private">🔒 just for you</span>}</span>
-              <span className="go">→</span>
-            </button>
-          )}
-          {view.cyc && (
-            <button className="cyc-partner" onClick={() => router.push("/cycle")} aria-label={`${pName}'s cycle — see the cycle page`}>
-              <span className="cp-emoji">🌸</span>
-              <span className="cp-txt"><b>{first(pName)} · {view.cyc.meta.name.toLowerCase()} phase, day {view.cyc.info.day}</b><span>{view.cyc.meta.partner}</span></span>
-              <span className="go">→</span>
-            </button>
-          )}
-
-          <div className="hero-row">
-            <div className="saved-card">
-              <div className="label">Saved together · today</div>
-              <div className="big"><CountUp n={view.savedToday} /></div>
-              <div className="sub">{copy.savedToday(view.savedToday)}</div>
+        <div className="td-strip" ref={stripRef}>
+          {/* money */}
+          <div className="td-card m week-tile">
+            <div className="td-lb"><span>💸 This week</span><Link href="/spending" className="go">spending →</Link></div>
+            <div className="td-big"><Roll text={fmt(view.week.total)} /></div>
+            <div className="td-sm" aria-live="polite">{dayLine}</div>
+            <div className="td-wk wt-bars" role="group" aria-label="this week, day by day — tap a day to read it">
+              {days.map((x) => (
+                <button key={x.k} type="button" className={(x.k === today ? "on " : "") + (selDay === x.k ? "sel" : "")} aria-pressed={selDay === x.k}
+                  aria-label={`${format(fromKey(x.k), "EEEE")}: ${x.amt ? fmt(x.amt) : "nothing spent"}`} onClick={() => setSelDay(selDay === x.k ? null : x.k)}>
+                  <i className={x.k === today ? "on" : ""} style={{ height: Math.max(9, Math.round((x.amt / max) * 100)) + "%" }} />{format(fromKey(x.k), "EEEEE")}
+                </button>
+              ))}
             </div>
-            <div className="streak-card"><div className="fire">🔥</div><div className="num">{view.streak}</div><div className="lbl">day logging streak</div></div>
-          </div>
-
-          <div className="glance">
-            <h4>Our jars, at a glance 🎯</h4>
-            {view.jars.length ? view.jars.map((g) => (
-              <div className="g-row" key={g.id}>
-                <div className="g-top"><span>{g.name} {g.emoji}</span><b>{g.pct}%</b></div>
-                <div className="g-track"><div className="g-fill" style={{ background: g.color, width: g.pct + "%" }} /></div>
+            {(wallet || officeShown) && (
+              <div className="td-chips">
+                {wallet && (
+                  <button type="button" className="acc-tile" onClick={() => router.push("/accounts")} aria-label={`${wallet.label}: about ${fmt(wallet.total)}${wallet.due.length ? " — balance check time" : ""} — open it`}>
+                    <span>💼 {wallet.label}{wallet.due.length > 0 && <i className="acc-tile-due" title="balance check time">🧾</i>}</span>
+                    <b>{wallet.ready ? <Roll text={fmt(wallet.total)} /> : "…"}</b>
+                  </button>
+                )}
+                {officeShown && (
+                  <button type="button" className="office-tile" onClick={() => router.push("/office")} aria-label={`Office in ${month}: ${fmt(view.office.total)} — ${view.office.n} ${view.office.n === 1 ? "item" : "items"} today — open Office`}>
+                    <span>🏢 Office · {month}</span>
+                    <b><Roll text={fmt(view.office.total)} /></b>
+                  </button>
+                )}
               </div>
-            )) : <div className="scrap-empty">{copy.jarsEmpty} <Link href="/goals">→</Link></div>}
+            )}
           </div>
 
-          {view.teaser ? (
-            <button className="note-teaser" onClick={() => router.push("/notes")}>
-              <span className="from">{first(pName)} stuck a note</span>
-              {view.teaser.kind === "list" ? `${view.teaser.title || "a list"} 🧺` : view.teaser.body}
-              <span className="go">→ see the corkboard</span>
-            </button>
-          ) : !partner ? (
-            <div className="empty-solo">solo mode for now — everything you log is waiting for them 💛 <Link href="/waiting">invite →</Link></div>
-          ) : null}
+          {/* the question */}
+          <div className="td-card q" ref={qRef}>
+            {view.q ? <Qotd q={view.q} myA={view.myA} theirA={view.theirA} today={today} /> : <><div className="td-lb"><span>❓ Question of the day</span></div><div className="td-sm">no question today — enjoy the quiet 💛</div></>}
+          </div>
+
+          {/* what's coming up */}
+          <div className="td-card d">
+            <div className="td-lb"><span>💞 Coming up</span><Link href="/cal" className="go">all dates →</Link></div>
+            {nextDate ? (
+              <button type="button" className="td-ring" onClick={() => router.push("/cal")} aria-label={`${nextDate.label}, ${inDays(nextDate.n)}`}>
+                <Ring n={nextDate.n} />
+                <span className="t">{nextDate.n === 0 ? "it's today" : nextDate.n === 1 ? "day to go" : "days to go"}<small>{nextDate.emoji} {nextDate.label} · {format(nextDate.date, "EEE, d MMM")}</small></span>
+              </button>
+            ) : <div className="td-sm" style={{ marginTop: 8 }}>nothing on the calendar yet 💛</div>}
+            {view.cds[1] && <div className="td-sm then">then {view.cds[1].emoji} {view.cds[1].label}, {inDays(view.cds[1].n)}</div>}
+            <div className="td-cycs">
+              {view.myCyc?.stale && <button type="button" className="td-cyc cyc-mine" onClick={() => router.push("/cycle")}>🌸 <b>You</b> · it's been a while — log when your last period started</button>}
+              {view.myCyc && !view.myCyc.stale && (
+                <button type="button" className="td-cyc cyc-mine" onClick={() => router.push("/cycle")} aria-label={`Your cycle: ${view.myCyc.meta.name} phase, day ${view.myCyc.info.day} — open your cycle page`}>
+                  {view.myCyc.meta.e} <b>You</b> · {view.myCyc.meta.name.toLowerCase()} phase, day {view.myCyc.info.day} — {view.myCyc.meta.feel}{!me.cycle_shared && <span className="cp-private"> · 🔒 just for you</span>}
+                </button>
+              )}
+              {view.cyc && (
+                <button type="button" className="td-cyc cyc-partner" onClick={() => router.push("/cycle")} aria-label={`${pName}'s cycle — see the cycle page`}>
+                  🌸 <b>{first(pName)}</b> · {view.cyc.meta.name.toLowerCase()} phase, day {view.cyc.info.day} — {view.cyc.meta.partner}
+                </button>
+              )}
+            </div>
+            <Link href="/cal/fin" className="td-add">＋ add a date</Link>
+          </div>
         </div>
+        <StripDots stripRef={stripRef} />
+        {view.streak > 0 && <p className="td-tiny">🔥 {view.streak}-day logging streak</p>}
       </div>
 
+      <UsSheet open={usOpen} onClose={() => setUsOpen(false)} view={view} pName={pName} first={first} onMine={() => { setUsOpen(false); setCiOpen(true); }} />
       <CheckInSheet open={ciOpen} onClose={() => setCiOpen(false)} today={today} existing={view.myCi} />
-    </>
+    </div>
   );
 }
 
-/** seven small bars, Monday to Sunday, today's in coral */
-function WeekBars({ days, today }) {
-  const max = Math.max(1, ...days.map((x) => x.amt));
-  return <div className="wt-bars" aria-hidden="true">{days.map((x) => <i key={x.k} className={x.k === today ? "on" : ""} style={{ height: Math.max(2, Math.round((x.amt / max) * 100)) + "%" }} />)}</div>;
+/** A countdown ring: fuller as the day gets nearer (over the last 30 days). */
+function Ring({ n }) {
+  const r = 26, C = 2 * Math.PI * r, part = Math.max(0.04, Math.min(1, 1 - n / 30));
+  return (
+    <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true">
+      <circle cx="34" cy="34" r={r} fill="none" stroke="var(--ring-track)" strokeWidth="8" />
+      <circle cx="34" cy="34" r={r} fill="none" stroke="var(--rose)" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${C * part} ${C}`} transform="rotate(-90 34 34)" />
+      <text x="34" y={n === 0 ? 41 : 40} textAnchor="middle" fontSize={n > 99 ? 14 : 18} fontWeight="900" fill="currentColor">{n === 0 ? "🎉" : n}</text>
+    </svg>
+  );
 }
 
-/** 💼 Accounts: the wallet's total and each card's number, and — on the owner's Today — the quiet reminder line. */
-function AccountsTile({ today }) {
-  const { supabase, couple, me, accounts, tz, moneyReady, officeReady } = useDuo();
-  const router = useRouter();
+/** Which card of the strip is showing (phones only; on a laptop the three sit side by side). */
+function StripDots({ stripRef }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const el = stripRef.current; if (!el) return;
+    const f = () => { const w = el.firstElementChild?.getBoundingClientRect().width || 1; setI(Math.max(0, Math.min(2, Math.round(el.scrollLeft / (w + 12))))); };
+    el.addEventListener("scroll", f, { passive: true }); return () => el.removeEventListener("scroll", f);
+  }, [stripRef]);
+  return <div className="td-dots" aria-hidden="true">{[0, 1, 2].map((n) => <i key={n} className={n === i ? "on" : ""} />)}</div>;
+}
+
+/** Both check-ins, large: the photo or mood, the line, the streak. Yours opens the check-in sheet. */
+function UsSheet({ open, onClose, view, pName, first, onMine }) {
+  const { me, partner } = useDuo();
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <h3 className="c-title">Us, today 📸</h3>
+      <div className="ci-frames">
+        {partner && (
+          <div className="ci-col">
+            <div className="ci-name" style={{ color: "var(--him-text)" }}>{first(pName)} today</div>
+            <div className={"ci-ringwrap" + (view.theirStreak > 0 && view.theirCi ? " lit" : "")}>
+              <div className={"ci-frame" + (view.theirCi ? "" : " blurred")}>
+                <div className="ci-photo" style={{ background: "linear-gradient(150deg,var(--sage),var(--sky))" }}>
+                  {view.theirCi ? (view.theirCi.photo_path ? <Photo bucket="checkins" path={view.theirCi.photo_path} /> : view.theirCi.mood) : "😶‍🌫️"}
+                </div>
+                {!view.theirCi && <div className="ci-lock"><span className="lk">🙈</span>{view.myCi ? "not posted yet" : copy.checkInLock}</div>}
+                {view.theirCi?.mood && view.theirCi.photo_path && <span className="ci-mood">{view.theirCi.mood}</span>}
+              </div>
+            </div>
+            <div className="ci-cap">{view.theirCi ? (view.theirCi.note ? `“${view.theirCi.note}”` : "checked in ✓") : "· · ·"}</div>
+            <div className="ci-streak">{view.theirStreak ? `🔥 ${view.theirStreak}-day streak` : " "}</div>
+          </div>
+        )}
+        <div className="ci-col">
+          <div className="ci-name" style={{ color: "var(--you-text)" }}>{first(me.display_name)} today</div>
+          <div className={"ci-ringwrap" + (view.myCi ? " lit" : "")}>
+            <button className="ci-frame" aria-label={view.myCi ? "Your check-in for today — tap to change it" : "Add your check-in"} onClick={onMine}>
+              {view.myCi ? (
+                <div className="ci-photo" style={{ background: "linear-gradient(150deg,var(--peach),var(--butter))" }}>
+                  {view.myCi.photo_path ? <Photo bucket="checkins" path={view.myCi.photo_path} /> : view.myCi.mood}
+                </div>
+              ) : <div className="ci-photo"><span className="ci-add-ico">＋</span><span className="ci-add-txt">add your today</span></div>}
+              {view.myCi?.mood && view.myCi.photo_path && <span className="ci-mood">{view.myCi.mood}</span>}
+            </button>
+          </div>
+          <div className="ci-cap">{view.myCi ? (view.myCi.note ? `“${view.myCi.note}”` : "checked in ✓") : " "}</div>
+          <div className="ci-streak">{view.myStreak > 0 ? `🔥 ${view.myStreak}-day streak` : " "}</div>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 💼 The wallet, for Today's Money card: its name, its total, and — on the owner's Today — which cards are due a
+ *  balance check. null while nobody keeps a balance; `ready` is false until the numbers are in (the chip keeps its place). */
+function useWallet(today) {
+  const { supabase, couple, me, partner, accounts, tz, moneyReady, officeReady } = useDuo();
   const tracked = useMemo(() => trackedOf(accounts), [accounts]);
   const key = tracked.map((a) => `${a.id}:${a.opening_on}:${a.opening_balance}`).join(",");
   const [d] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchMoney(supabase, couple, tracked, { tz, month: today.slice(0, 7), officeReady });
   }, [key, today, moneyReady, officeReady]);
-  if (!tracked.length || !d) return null;
+  if (!tracked.length || !moneyReady) return null;
+  // the page's own name ("Wallet", "Zain's money"); on the partner's Today it says whose it is
+  const ctx = { me, partner, accounts }, owners = trackedOwners(ctx);
+  let label = walletNames(ctx).label || "Accounts";
+  const theirs = owners.length === 1 && owners[0] !== me.id ? (partner?.display_name || "").trim().split(" ")[0] : "";
+  if (theirs && !label.toLowerCase().includes(theirs.toLowerCase())) label = `${theirs}'s ${label}`;
+  if (!d) return { label, ready: false, total: 0, due: [] };
   const bals = tracked.map((a) => ({ a, b: balanceOf(a, d) }));
-  const total = bals.reduce((s, x) => s + (x.b?.amount || 0), 0);
-  const due = bals.filter((x) => x.a.owner_id === me.id && checkDue(x.b?.start, today));
-  return (
-    <button className="week-tile acc-tile" onClick={() => router.push("/accounts")} aria-label={`Accounts: about ${fmt(total)} — open the wallet`}>
-      <div className="row-top"><span className="label">💼 Accounts</span><span className="go">wallet →</span></div>
-      <div className="big">about <CountUp n={total} /></div>
-      <div className="sub acc-tile-cards">{bals.map(({ a, b }) => <span key={a.id}>{acctEmoji(a)} {b ? fmt(b.amount) : "—"}</span>)}</div>
-      {due.length > 0 && <div className="acc-tile-due">🧾 {due.length === 1 ? `${due[0].a.name}: balance check time` : "balance check time"}</div>}
-    </button>
-  );
-}
-
-function CountUp({ n }) {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { setV(n); return; }
-    const t0 = performance.now(), dur = 1200, from = 0; let raf;
-    const tick = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); setV(Math.round(from + (n - from) * e)); if (k < 1) raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
-  }, [n]);
-  return fmt(v);
+  return { label, ready: true, total: bals.reduce((s, x) => s + (x.b?.amount || 0), 0), due: bals.filter((x) => x.a.owner_id === me.id && checkDue(x.b?.start, today)) };
 }
 
 function Qotd({ q, myA, theirA, today }) {

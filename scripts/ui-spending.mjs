@@ -99,7 +99,7 @@ check(tile.includes(topName), `…and the top category (${topName})`);
 check(await zp.locator(".week-tile .wt-bars i").count() === 7 && await zp.locator(".week-tile .wt-bars i.on").count() === 1, "seven day bars, today's marked");
 check(await zp.locator(".spent-card").count() === 0, 'the old "Spent together · today" card is gone');
 await zp.screenshot({ path: `${OUT}/01_today_390.png` });
-await zp.locator(".week-tile").click(); await zp.waitForURL("**/spending"); await zp.waitForSelector(".sp-say"); await calm(zp);
+await zp.locator(".week-tile .go").click(); await zp.waitForURL("**/spending"); await zp.waitForSelector(".sp-say"); await calm(zp);
 check(true, "tapping the card opens Spending");
 
 console.log("Spending · the sentence");
@@ -254,7 +254,7 @@ await login(hp, "b@duo.test"); await calm(hp);
 check((await hp.locator(".side .nav-group").allTextContents()).join("|") === "Money|Us", "the sidebar is grouped: Money, Us");
 check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).join("|") === "Today|Spending|Our feed|Goals|Memories|Corkboard|Her cycle|Calendars|Us", "…Today, then Spending, then the rest");
 check(!(await hp.locator(".tabbar").isVisible()), "no tab bar on a laptop");
-const lines = await hp.evaluate(() => [...document.querySelectorAll(".side .navitem, .side .wordmark, .side-foot .anniv a, a.cd-pill")].map((a) => getComputedStyle(a).textDecorationLine));
+const lines = await hp.evaluate(() => [...document.querySelectorAll(".side .navitem, .side .wordmark, .side-foot .anniv a, a.td-add")].map((a) => getComputedStyle(a).textDecorationLine));
 check(lines.length >= 11 && lines.every((l) => l === "none"), "sidebar rows, the wordmark and the add-a-date pill carry no link underline");
 await hp.goto(BASE + "/goals"); await hp.waitForSelector(".side .wordmark"); await calm(hp);
 await hp.locator(".side .wordmark").click(); await hp.waitForURL("**/today");

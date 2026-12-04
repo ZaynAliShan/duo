@@ -25,12 +25,13 @@ const errs = []; [Z, H].forEach((p) => p.on("pageerror", (e) => errs.push(e.mess
 await login(Z, "a@duo.test"); await login(H, "b@duo.test");
 
 console.log("check-in: blur until you post");
+// the two pictures rise and fall a little, so Playwright never sees them as "still": those taps are forced
 ok(await Z.locator("#hFrame.blurred").count() === 1, "Zain sees Hamna's frame blurred");
-await H.click("#zFrame"); await H.waitForTimeout(500); await H.click(".sheet.show .mood-btn >> nth=1"); await H.fill(".sheet.show input.note-input", "got the promotion news!! 🎉"); await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
+await H.click("#zFrame", { force: true }); await H.waitForTimeout(500); await H.click(".sheet.show .mood-btn >> nth=1"); await H.fill(".sheet.show input.note-input", "got the promotion news!! 🎉"); await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
 ok((await H.textContent("body")).includes("got the promotion"), "Hamna's check-in posted");
 await Z.waitForTimeout(1500);
 ok(await Z.locator("#hFrame.blurred").count() === 1 && !(await Z.textContent("body")).includes("got the promotion"), "Zain still can't see it before posting");
-await Z.click("#zFrame"); await Z.waitForTimeout(500); await Z.click(".sheet.show .mood-btn >> nth=0"); await Z.click(".sheet.show .save-btn"); await Z.waitForTimeout(1500);
+await Z.click("#zFrame", { force: true }); await Z.waitForTimeout(500); await Z.click(".sheet.show .mood-btn >> nth=0"); await Z.click(".sheet.show .save-btn"); await Z.waitForTimeout(1500);
 ok(await Z.locator("#hFrame.blurred").count() === 0 && (await Z.textContent("body")).includes("got the promotion"), "after posting, Hamna's check-in is revealed live");
 await Z.screenshot({ path: `${OUT}/flow_checkin_revealed.png` });
 
@@ -51,7 +52,7 @@ await post.locator(".heart").click(); await Z.waitForTimeout(1200);
 const isLoved = (await post.locator(".heart").textContent()).includes("💛");
 const likesAfter = await post.locator(".ig-likes").textContent();
 ok(isLoved === !wasLoved && likesAfter !== likesBefore, `heart toggled + count moved ("${likesBefore}" → "${likesAfter}")`);
-await Z.goto(BASE + "/today"); await Z.waitForLoadState("networkidle"); await Z.click(".ci-ping"); await H.waitForTimeout(1500);
+await Z.goto(BASE + "/today"); await Z.waitForLoadState("networkidle"); await Z.click(".ci-ping", { force: true }); await H.waitForTimeout(1500);
 ok((await H.textContent("body")).includes("thinking of you"), "Hamna gets the ping toast live");
 
 console.log("jar contribution");

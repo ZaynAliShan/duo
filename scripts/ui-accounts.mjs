@@ -127,8 +127,8 @@ try {
 
   console.log("Today");
   await z.goto(BASE + "/today"); await z.waitForLoadState("networkidle"); await z.waitForTimeout(1600);
-  const tile = await z.locator(".acc-tile").innerText();
-  check(tile.includes("about") && tile.includes("balance check time"), "Today has the Accounts tile with the reminder line");
+  const tile = await z.locator(".acc-tile").getAttribute("aria-label");
+  check(tile.includes("about Rs") && !(await z.locator(".acc-tile b").innerText()).includes("about") && tile.includes("balance check time") && await z.locator(".acc-tile .acc-tile-due").count() === 1, "Today's Money card has the wallet, with the balance-check mark: " + tile);
 
   console.log("Hamna's view");
   const hc = await browser.newContext({ viewport: { width: 390, height: 844 } }); const h = await hc.newPage(); watch(h);
