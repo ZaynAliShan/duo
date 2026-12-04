@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
+import DateField from "@/components/DateField";
 import { fetchGoals } from "@/lib/queries/goals";
 import { fmt, parseAmount } from "@/lib/format";
 import { paceLine } from "@/lib/pace";
@@ -292,7 +293,7 @@ function GoalSheet({ g, onClose, count }) {
       <input className="note-input" placeholder="what are you two saving for?" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
       <div className="chip-row">{GOAL_EMOJIS.map((e) => <button key={e} className={"chip" + (emoji === e ? " sel" : "")} style={{ fontSize: 17 }} onClick={() => setEmoji(e)}>{e}</button>)}</div>
       <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="target amount (Rs)" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
-      <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>by when? (optional)</span><input className="note-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+      <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>by when? (optional)</span><DateField value={date} clearable placeholder="no date" ariaLabel="by when?" onChange={setDate} /></div>
       <div className="color-row">{GOAL_COLORS.map((c) => <button key={c} className={"color-dot" + (color === c ? " sel" : "")} style={{ background: c }} aria-label="Jar color" onClick={() => setColor(c)} />)}</div>
       <button className="save-btn" disabled={!valid || busy} onClick={save}>Save the jar 💛</button>
       {g && <button className="g-del" onClick={del}>{armed ? (nContribs ? `this also removes its ${nContribs} contribution${nContribs === 1 ? "" : "s"} (${fmt(g.saved)}) from your totals — tap again 🥺` : "really remove it? tap again 🥺") : "🗑 remove this jar"}</button>}

@@ -12,6 +12,7 @@ import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { signOutClean } from "@/lib/session";
 import { copy } from "@/lib/copy";
 import AccountForm, { acctEmoji } from "@/components/AccountForm";
+import DateField from "@/components/DateField";
 
 export default function UsPage() {
   const { supabase, couple, me, partner, tz, categories } = useDuo();
@@ -184,8 +185,8 @@ function Settings() {
       </div>
       <div className="settings-card">
         <h4>Your Duo {partner ? `· ${me.display_name} & ${partner.display_name}` : ""}</h4>
-        <div className="settings-row"><span className="k">together since</span><input type="date" defaultValue={couple.together_since || ""} onChange={(e) => saveCouple({ together_since: e.target.value || null })} /></div>
-        <div className="settings-row"><span className="k">anniversary <small style={{ display: "block", fontWeight: 600, opacity: .7 }}>marked every month on the calendar; the yearly one gets its name</small></span><input type="date" defaultValue={couple.anniversary || ""} onChange={(e) => saveCouple({ anniversary: e.target.value || null })} /></div>
+        <div className="settings-row"><span className="k">together since</span><DateField className="df-small" value={couple.together_since || ""} clearable placeholder="add" ariaLabel="together since" onChange={(k) => saveCouple({ together_since: k || null })} /></div>
+        <div className="settings-row"><span className="k">anniversary <small style={{ display: "block", fontWeight: 600, opacity: .7 }}>marked every month on the calendar; the yearly one gets its name</small></span><DateField className="df-small" value={couple.anniversary || ""} clearable placeholder="add" ariaLabel="anniversary" onChange={(k) => saveCouple({ anniversary: k || null })} /></div>
         <div className="settings-row" style={{ flexWrap: "wrap" }}><span className="k">timezone (what "today" means)</span><select className="note-input" style={{ width: 200, marginBottom: 0 }} value={tzPending || couple.timezone} onChange={(e) => pickTz(e.target.value)}>{[couple.timezone, ...tzs].filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t}>{t}</option>)}</select>
           {tzPending && <div className="kind-msg" style={{ flexBasis: "100%" }}>this moves every entry's "day" for both of you — streaks and day totals shift. <button className="link-btn" onClick={() => pickTz(tzPending)}>yes, switch to {tzPending}</button> · <button className="link-btn" onClick={() => setTzPending(null)}>keep {couple.timezone}</button></div>}
         </div>

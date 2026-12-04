@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Sheet from "./Sheet";
+import DateField from "./DateField";
 import { useDuo } from "./DuoProvider";
 import ExpenseSentence, { homePart } from "./ExpenseSentence";
 import { MOMENT_TAGS } from "@/lib/palette";
@@ -64,7 +65,7 @@ export default function EntryEditSheet({ entry, onClose }) {
           <button key={t[1]} type="button" className={"tile" + (tag?.[1] === t[1] ? " on" : "")} aria-pressed={tag?.[1] === t[1]}
             onClick={() => setTag(tag?.[1] === t[1] ? null : t)}><span className="e" aria-hidden="true">{t[0]}</span><span className="n">{t[1]}</span></button>))}</div>
         <input className="note-input" maxLength={60} value={v.note} onChange={(e) => set({ note: e.target.value })} placeholder="a little note…" aria-label="note" />
-        <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>which day?</span><input className="note-input" type="date" max={today} value={v.day} onChange={(e) => set({ day: e.target.value })} aria-label="which day?" /></div>
+        <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>which day?</span><DateField max={today} value={v.day} ariaLabel="which day?" onChange={(k) => k && set({ day: k })} /></div>
       </>}
       <div className="sheet-foot">
         <button className="save-btn" disabled={!valid || busy} onClick={save}>Save changes 💛</button>

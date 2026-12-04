@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { format, subDays } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
+import DateField from "@/components/DateField";
 import { buildModel, cycleInfo, nextOvulation, PHASES, CYC_FACTS, SYMPTOMS, diffDays, addDays } from "@/lib/cycle";
 import { fromKey, keyOf, todayKey, hashDay } from "@/lib/format";
 import { fetchCycle, useCycleOwner } from "@/lib/queries/cycle";
@@ -201,7 +202,7 @@ export function CycleLogSheet({ open, onClose, today, rows, todayLog, avgPeriod 
       {started && <>
         <div className="sheet-label">when did it start?</div>
         <div className="chip-row">{[0, 1, 2, 3].map((o) => { const k = keyOf(subDays(T, o)); return <button key={o} className={"chip" + (startDay === k ? " sel-rose" : "")} onClick={() => setStartDay(k)}>{o === 0 ? "today" : o === 1 ? "yesterday" : CFMT(subDays(T, o))}</button>; })}</div>
-        <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>or an earlier day</span><input className="note-input" type="date" min={minStart} max={today} value={startDay} onChange={(e) => setStartDay(e.target.value)} /></div>
+        <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>or an earlier day</span><DateField min={minStart} max={today} value={startDay} ariaLabel="when did it start?" onChange={(k) => k && setStartDay(k)} /></div>
         {!startOk && <div className="kind-msg">pick a day in the last four months 💛</div>}
       </>}
       <div className="sheet-label">flow (if any)</div>
@@ -239,9 +240,9 @@ function CycleHistorySheet({ open, onClose, rows, logs, today }) {
       {sorted.map((r) => (
         <div className="settings-row" key={r.id} style={{ flexWrap: "wrap", gap: 6 }}>
           <span className="k">🌹 start</span>
-          <input type="date" max={today} defaultValue={r.period_start} onChange={(e) => e.target.value && patch(r.id, { period_start: e.target.value })} />
+          <DateField className="df-small" max={today} value={r.period_start} ariaLabel="start" onChange={(k) => k && patch(r.id, { period_start: k })} />
           <span className="k">🌷 end</span>
-          <input type="date" min={r.period_start} max={today} defaultValue={r.period_end || ""} onChange={(e) => patch(r.id, { period_end: e.target.value || null })} />
+          <DateField className="df-small" min={r.period_start} max={today} value={r.period_end || ""} clearable placeholder="not yet" ariaLabel="end" onChange={(k) => patch(r.id, { period_end: k || null })} />
           <button className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={() => del(r.id)}>{armed === r.id ? "really remove? tap again 🥺" : "remove"}</button>
         </div>
       ))}

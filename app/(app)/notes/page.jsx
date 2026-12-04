@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
+import DateField from "@/components/DateField";
 import Editable from "@/components/Editable";
 import { NOTE_COLORS } from "@/lib/palette";
 import { ago, fromKey } from "@/lib/format";
@@ -181,7 +182,7 @@ function PinSheet({ n, goals, onClose }) {
       <h3 className="c-title">Pin this note 📌<small>either of you can pin — the words stay the author's</small></h3>
       <button className={"cyc-share" + (top ? " on" : "")} style={{ width: "100%", justifyContent: "center", marginBottom: 12 }} onClick={() => setTop(!top)}>pin to the top of the board <span className="sw" /></button>
       <div className="sheet-label">pin to a calendar day</div>
-      <input className="note-input" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+      <DateField value={day} clearable placeholder="no day" ariaLabel="pin to a calendar day" onChange={setDay} />
       <div className="sheet-label">attach to a jar</div>
       <select className="note-input" value={goal} onChange={(e) => setGoal(e.target.value)}>
         <option value="">— none —</option>

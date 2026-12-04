@@ -322,3 +322,24 @@ a.tile{text-decoration:none;color:inherit;}
   .sp-colb i,.sp-area,.sp-ents,.moved-note{transition:none;animation:none;}
 }
 .us-sec-hint a{color:var(--you-text);font-weight:800;text-decoration:none;}
+/* DateField: a date box that opens Duo's own calendar (MiniCal) in a popup — never the browser's picker */
+.date-field{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer;font-weight:700;white-space:nowrap;}
+.date-field .df-t{overflow:hidden;text-overflow:ellipsis;}
+.date-field.empty .df-t{color:var(--ink-soft);opacity:.7;font-weight:600;}
+.date-field .df-ic{font-size:14px;opacity:.75;flex:0 0 auto;}
+.date-field.open{border-color:var(--coral);}
+.date-field.df-small{border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:7px 10px;font-family:var(--round);font-size:14px;}
+.df-pop{position:fixed;z-index:65;animation:dfIn .16s ease-out;}
+.df-pop .pick-cal{margin:0;box-shadow:var(--shadow-big);}
+.df-clear{display:block;margin:6px auto 0;border:none;background:var(--card);border-radius:999px;padding:6px 14px;box-shadow:var(--shadow);font-family:var(--round);font-size:12.5px;font-weight:700;color:var(--ink-soft);cursor:pointer;}
+.df-clear:hover{color:var(--coral-deep);}
+@keyframes dfIn{from{opacity:0;transform:translateY(-4px);}}
+.pick-cal .cal-head .month-btn{width:auto;height:auto;background:none;padding:2px 8px;font-family:var(--hand);font-size:21px;color:var(--ink);border-radius:10px;}
+.pick-cal .cal-head .month-btn:hover{background:var(--chip);}
+.pick-cal .mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px 0 2px;}
+.pick-cal .mbtn{border:none;background:var(--chip);color:var(--ink);border-radius:12px;padding:12px 0;font-family:var(--round);font-size:14px;font-weight:700;cursor:pointer;transition:background .15s, transform .12s;}
+.pick-cal .mbtn:hover:not(:disabled){background:var(--butter);}
+.pick-cal .mbtn:active:not(:disabled){transform:scale(.94);}
+.pick-cal .mbtn.now{background:var(--butter);color:#5A3A22;}
+.pick-cal .mbtn.sel{outline:3px solid var(--coral);outline-offset:-3px;}
+.pick-cal .mbtn:disabled{opacity:.35;cursor:default;}
