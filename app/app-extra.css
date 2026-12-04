@@ -973,3 +973,7 @@ button.st-it{cursor:pointer;}
 .bud-rename small{flex-basis:100%;font-size:12px;font-weight:700;color:var(--ink-soft);}
 .bud-emojis{margin:10px 0 4px;}
 .bud-warn{color:var(--bud-ov);}
+/* office money, on a line of its own under the Wallet's total */
+.acc-sum.acc-office{margin-top:-8px;}
+.acc-sum.acc-office .v{font-size:16px;color:var(--ink-soft);}
+.acc-sum .k{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}

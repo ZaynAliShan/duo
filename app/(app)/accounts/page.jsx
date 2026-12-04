@@ -75,7 +75,10 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
   const [sheet, setSheet] = useState(null); // { kind: income | move | bank | card, row?, acct? }
   const front = tracked.find((a) => a.id === frontId) || tracked[0];
   const bals = useMemo(() => Object.fromEntries(tracked.map((a) => [a.id, balanceOf(a, d)])), [d, tracked]);
-  const total = tracked.reduce((s, a) => s + (bals[a.id]?.amount || 0), 0);
+  // office money isn't all yours: an account marked "holds office money" stays out of the total and gets its own line
+  const own = tracked.filter((a) => !a.holds_office), office = tracked.filter((a) => a.holds_office);
+  const total = own.reduce((s, a) => s + (bals[a.id]?.amount || 0), 0);
+  const officeTotal = office.reduce((s, a) => s + (bals[a.id]?.amount || 0), 0);
   const flow = useMemo(() => flowOf(month, tracked, d), [d, tracked, month]);
   const iOwn = tracked.some((a) => a.owner_id === me.id);
   const mineTracked = tracked.filter((a) => a.owner_id === me.id);
@@ -144,7 +147,8 @@ function Wallet({ d, tracked, today, month, title, owners, error, refresh }) {
       <Title title={title} canRename={iOwn && owners.length === 1} />
       <LoadError error={error} onRetry={refresh} what="the latest" />
       {!iOwn && owners.length === 1 && <div className="of-whose">{nameOf(owners[0])} keeps these up to date — you can see everything 💛</div>}
-      <div className="acc-sum"><span className="k">about, across {tracked.length} {tracked.length === 1 ? "account" : "accounts"}</span><span className="v"><i>Rs</i>{Math.round(total).toLocaleString("en-PK")}</span></div>
+      <div className="acc-sum"><span className="k">about, across {own.length} {own.length === 1 ? "account" : "accounts"}</span><span className="v"><i>Rs</i>{Math.round(total).toLocaleString("en-PK")}</span></div>
+      {office.length > 0 && <div className="acc-sum acc-office"><span className="k" title={office.map((a) => a.name).join(", ")}>🏢 office money, kept apart</span><span className="v"><i>Rs</i>{Math.round(officeTotal).toLocaleString("en-PK")}</span></div>}
       {due.length > 0 && <div className="acc-remind" role="status">🧾 <span><b>Balance check time.</b> {due.length === 1 ? `${due[0].name}: add a statement` : "Tap an account 🧾 and add a statement"}, or type what the bank says.</span></div>}
 
       <div className="wallet" role="list" aria-label="your accounts — tap one to bring it to the front">

@@ -352,7 +352,8 @@ function useWallet(today) {
   if (theirs && !label.toLowerCase().includes(theirs.toLowerCase())) label = `${theirs}'s ${label}`;
   if (!d) return { label, ready: false, total: 0, due: [] };
   const bals = tracked.map((a) => ({ a, b: balanceOf(a, d) }));
-  return { label, ready: true, total: bals.reduce((s, x) => s + (x.b?.amount || 0), 0), due: bals.filter((x) => x.a.owner_id === me.id && checkDue(x.b?.start, today)) };
+  // office money isn't all theirs: accounts that hold it stay out of this total (the Wallet shows them apart)
+  return { label, ready: true, total: bals.filter((x) => !x.a.holds_office).reduce((s, x) => s + (x.b?.amount || 0), 0), due: bals.filter((x) => x.a.owner_id === me.id && checkDue(x.b?.start, today)) };
 }
 
 function Qotd({ q, myA, theirA, today }) {

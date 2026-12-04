@@ -326,15 +326,16 @@ function NoteBox({ value, onChange, onDone }) {
 export const WALLET_COLORS = ["#E8A95B", "#7FA477", "#8E9CC9", "#D98BA6", "#6FB3B8", "#C9A26B"];
 const EMOJIS = ["💳", "🏦", "🗂️", "🔐", "👛", "💼", "🏠", "✈️"];
 export function CardSheet({ open, onClose, acct, today, mine }) {
-  const { supabase, couple, me, toast, reload, budgetReady } = useDuo();
+  const { supabase, couple, me, toast, reload, budgetReady, accounts } = useDuo();
   const cards = mine.filter((a) => a.kind !== "cash");
+  const officeMoneyReady = accounts.length > 0 && "holds_office" in accounts[0]; // the column comes with its migration
   const untracked = cards.filter((a) => !a.tracked);
   const [pick, setPick] = useState(null); // which account (null = a new one)
   const [f, setF] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
-  const load = (a) => setF(a ? { name: a.name, label: a.label || "", emoji: a.emoji || "💳", color: a.color || WALLET_COLORS[cards.indexOf(a) % WALLET_COLORS.length], bal: a.opening_balance != null ? toAmt(a.opening_balance) : "", on: a.opening_on || today, tracked: true, design: a.design || "plain", network: a.network || null }
-    : { name: "", label: "", emoji: "🏦", color: WALLET_COLORS[cards.length % WALLET_COLORS.length], bal: "", on: today, tracked: true, design: "plain", network: null });
+  const load = (a) => setF(a ? { name: a.name, label: a.label || "", emoji: a.emoji || "💳", color: a.color || WALLET_COLORS[cards.indexOf(a) % WALLET_COLORS.length], bal: a.opening_balance != null ? toAmt(a.opening_balance) : "", on: a.opening_on || today, tracked: true, design: a.design || "plain", network: a.network || null, office: !!a.holds_office }
+    : { name: "", label: "", emoji: "🏦", color: WALLET_COLORS[cards.length % WALLET_COLORS.length], bal: "", on: today, tracked: true, design: "plain", network: null, office: false });
   useEffect(() => { if (!open) return; const a = acct || untracked[0] || null; setPick(a?.id || null); load(a); }, [open, acct?.id]);
   const a = cards.find((x) => x.id === pick) || null;
   const name = (f.name || "").trim().replace(/\s+/g, " ").slice(0, 24);
@@ -347,6 +348,7 @@ export function CardSheet({ open, onClose, acct, today, mine }) {
     const rec = { name, label: f.label.trim().slice(0, 40) || null, emoji: f.emoji, color: f.color, tracked: true, opening_balance: bal, opening_on: bal == null ? null : f.on };
     // how it looks on Budget (the columns come with the Budget migration)
     if (budgetReady) { rec.design = f.design === "plain" ? null : f.design; rec.network = f.network || null; }
+    if (officeMoneyReady) rec.holds_office = !!f.office;
     const { error } = a ? await supabase.from("accounts").update(rec).eq("id", a.id)
       : await supabase.from("accounts").insert({ ...rec, couple_id: couple.id, owner_id: me.id, kind: "card", sort: mine.length });
     if (error) { setBusy(false); toast(error.code === "23505" ? `you already have one called ${name} 💛` : "that didn't save — " + error.message); return; }
@@ -375,6 +377,11 @@ export function CardSheet({ open, onClose, acct, today, mine }) {
         <div className="cs-emojis" role="group" aria-label="emoji">{EMOJIS.map((e) => <button key={e} type="button" className={f.emoji === e ? "on" : ""} aria-pressed={f.emoji === e} onClick={() => set({ emoji: e })}>{e}</button>)}</div>
         <div className="cs-colors" role="group" aria-label="colour">{WALLET_COLORS.map((c) => <button key={c} type="button" className={f.color === c ? "on" : ""} style={{ background: c }} aria-label={"colour " + c} aria-pressed={f.color === c} onClick={() => set({ color: c })} />)}</div>
       </div></div>
+      {officeMoneyReady && <div className="cs-row"><span>whose money <small>office money is kept out of your total</small></span>
+        <div className="pick-row" role="radiogroup" aria-label="whose money is in it">
+          <button type="button" role="radio" aria-checked={!f.office} className={"pick" + (!f.office ? " on" : "")} onClick={() => set({ office: false })}>mine</button>
+          <button type="button" role="radio" aria-checked={!!f.office} className={"pick" + (f.office ? " on" : "")} onClick={() => set({ office: true })}>🏢 office money</button>
+        </div></div>}
       {budgetReady && <div className="cs-row"><span>on Budget <small>how this card looks there</small></span><div className="cs-looks">
         <div className="cs-designs" role="radiogroup" aria-label="card design">{DESIGNS.map((x) => (
           <button key={x.id} type="button" role="radio" aria-checked={(f.design || "plain") === x.id} className={"cs-design d-" + x.id + ((f.design || "plain") === x.id ? " on" : "")}
