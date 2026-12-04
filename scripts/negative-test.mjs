@@ -201,6 +201,66 @@ const { data: backId, error: aBack } = await A.rpc("move_office_to_entry", { p_o
 const { data: backRow } = await A.from("entries").select("amount").eq("id", backId).single();
 check(!aBack && Number(backRow?.amount) === 500, "…and back to General, as whole rupees");
 
+console.log("balances, income and moving money (money plan, step 4)");
+{
+  const { data: tr, error: trErr } = await A.from("accounts").update({ tracked: true, label: "made up", emoji: "🏦", color: "#7FA477", opening_balance: 1000.5, opening_on: today }).eq("id", aCard.id).select().single();
+  check(!trErr && tr?.tracked, "A keeps a balance for their own card" + (trErr ? " — " + trErr.message : ""));
+  const { data: bTr } = await B.from("accounts").update({ tracked: false, opening_balance: 1 }).eq("id", aCard.id).select();
+  check(!bTr?.length, "B cannot change A's card or its starting balance");
+  const { error: cashTr } = await A.from("accounts").update({ tracked: true }).eq("id", aCash.id);
+  check(!!cashTr, "Cash never keeps a bank balance");
+  const { error: halfOpen } = await A.from("accounts").update({ opening_balance: 5, opening_on: null }).eq("id", aCard.id);
+  check(!!halfOpen, "a starting balance needs its day");
+  // the bank's number
+  const { data: st, error: stErr } = await A.from("statements").insert({ couple_id: cid, account_id: aCard.id, user_id: aId, period_end: today, closing_balance: 990.25 }).select().single();
+  check(!stErr && !!st, "A types what the bank says for their own card" + (stErr ? " — " + stErr.message : ""));
+  const { error: stB } = await B.from("statements").insert({ couple_id: cid, account_id: aCard.id, user_id: bId, period_end: today, closing_balance: 1 });
+  check(!!stB, "B cannot type a bank number for A's card");
+  const { error: stBforge } = await B.from("statements").insert({ couple_id: cid, account_id: aCard.id, user_id: aId, period_end: today, closing_balance: 1 });
+  check(!!stBforge, "B cannot do it in A's name either");
+  const { data: stBdel } = await B.from("statements").delete().eq("id", st.id).select();
+  check(!stBdel?.length, "B cannot remove A's bank number");
+  // income
+  const { data: inc, error: incErr } = await A.from("income").insert({ couple_id: cid, user_id: aId, account_id: aCard.id, amount: 85000.5, source_label: "Freelance", received_on: today }).select().single();
+  check(!incErr && Number(inc?.amount) === 85000.5, "A adds income into their own card, paisa kept" + (incErr ? " — " + incErr.message : ""));
+  const { error: incTheirs } = await A.from("income").insert({ couple_id: cid, user_id: aId, account_id: bCash.id, amount: 1, received_on: today });
+  check(!!incTheirs, "A cannot put income into B's Cash");
+  const { error: incB } = await B.from("income").insert({ couple_id: cid, user_id: bId, account_id: aCard.id, amount: 1, received_on: today });
+  check(!!incB, "B cannot put income into A's card");
+  const { error: incNeg } = await A.from("income").insert({ couple_id: cid, user_id: aId, account_id: aCard.id, amount: -5, received_on: today });
+  check(!!incNeg, "income is never negative");
+  const { data: bIncEdit } = await B.from("income").update({ amount: 1 }).eq("id", inc.id).select();
+  const { data: bIncDel } = await B.from("income").delete().eq("id", inc.id).select();
+  check(!bIncEdit?.length && !bIncDel?.length, "B cannot change or remove A's income");
+  // moving money
+  const { data: mv, error: mvErr } = await A.from("account_moves").insert({ couple_id: cid, user_id: aId, kind: "cash_out", from_account: aCard.id, to_account: aCash.id, amount: 200, moved_on: today }).select().single();
+  check(!mvErr && !!mv, "A moves money from their card to their Cash" + (mvErr ? " — " + mvErr.message : ""));
+  const { error: mvSent } = await A.from("account_moves").insert({ couple_id: cid, user_id: aId, kind: "sent", from_account: aCard.id, to_account: null, amount: 25, moved_on: today, note: "made up" });
+  check(!mvSent, "A sends money to someone else" + (mvSent ? " — " + mvSent.message : ""));
+  const { error: mvInto } = await A.from("account_moves").insert({ couple_id: cid, user_id: aId, kind: "transfer", from_account: aCard.id, to_account: bCash.id, amount: 1, moved_on: today });
+  check(!!mvInto, "A cannot move money into B's Cash");
+  const { error: mvB } = await B.from("account_moves").insert({ couple_id: cid, user_id: bId, kind: "transfer", from_account: aCard.id, to_account: bCash.id, amount: 1, moved_on: today });
+  check(!!mvB, "B cannot move money out of A's card");
+  const { error: mvSame } = await A.from("account_moves").insert({ couple_id: cid, user_id: aId, kind: "transfer", from_account: aCard.id, to_account: aCard.id, amount: 1, moved_on: today });
+  check(!!mvSame, "a move needs two different sides");
+  const { error: mvSentTo } = await A.from("account_moves").insert({ couple_id: cid, user_id: aId, kind: "sent", from_account: aCard.id, to_account: aCash.id, amount: 1, moved_on: today });
+  check(!!mvSentTo, "money sent away has no account of yours on the other side");
+  const { data: bMvDel } = await B.from("account_moves").delete().eq("id", mv.id).select();
+  check(!bMvDel?.length, "B cannot remove A's move");
+  // everyone in the Duo reads; nobody else does
+  const [{ data: bSt }, { data: bInc }, { data: bMv }] = await Promise.all([B.from("statements").select("id"), B.from("income").select("id"), B.from("account_moves").select("id")]);
+  check(bSt?.length === 1 && bInc?.length === 1 && bMv?.length === 2, "B reads A's bank numbers, income and moves");
+  const [{ data: cSt }, { data: cInc }, { data: cMv }] = await Promise.all([C.from("statements").select("id"), C.from("income").select("id"), C.from("account_moves").select("id")]);
+  check(!cSt?.length && !cInc?.length && !cMv?.length, "C sees no bank numbers, income or moves");
+  const [{ data: nSt }, { data: nInc }, { data: nMv }] = await Promise.all([anon.from("statements").select("id"), anon.from("income").select("id"), anon.from("account_moves").select("id")]);
+  check(!nSt?.length && !nInc?.length && !nMv?.length, "anonymous sees none of it");
+  const cUid = (await C.auth.getUser()).data.user.id;
+  const { error: cInc2 } = await C.from("income").insert({ couple_id: cid, user_id: cUid, account_id: aCard.id, amount: 1, received_on: today });
+  check(!!cInc2, "C cannot add income into A's card");
+  const { data: stGone } = await A.from("statements").delete().eq("id", st.id).select();
+  check(stGone?.length === 1, "A can take their own bank number back out");
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall good — a third account sees nothing 💛");
 // cleanup
 for (const c of [A, B, C]) { const id = (await c.auth.getUser()).data.user.id; await admin.auth.admin.deleteUser(id); }

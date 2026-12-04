@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { NAV, pagesFor, tabSlots, movedToMore, listOf } from "../lib/nav.js";
+import { NAV, pagesFor, tabSlots, movedToMore, listOf, walletNames } from "../lib/nav.js";
 
 const ids = (l) => l.map((p) => p.id);
 // what steps 3 and 4 will add: pages that only exist once someone uses them
@@ -47,5 +47,34 @@ describe("the phone tab bar", () => {
     expect(listOf(["Feed"])).toBe("Feed");
     expect(listOf(["Feed", "Goals"])).toBe("Feed and Goals");
     expect(listOf(["Memories", "Corkboard", "Us"])).toBe("Memories, Corkboard and Us");
+  });
+});
+
+describe("the accounts page (step 4)", () => {
+  const me = { id: "z", display_name: "Zain", office_on: true }, partner = { id: "h", display_name: "Hamna" };
+  const card = (owner, extra = {}) => ({ id: owner + Math.random(), owner_id: owner, kind: "card", tracked: true, archived: false, ...extra });
+  it("exists once someone keeps a balance, named for its owner, and takes the third slot", () => {
+    expect(ids(pagesFor({ me, partner, accounts: [card("z", { tracked: false })] }))).not.toContain("money");
+    const pages = pagesFor({ me, partner, accounts: [card("z"), card("z", { archived: true })] });
+    const money = pages.find((p) => p.id === "money");
+    expect(money.label).toBe("Zain's money");
+    expect(money.tab).toBe("Zain");
+    expect(ids(tabSlots(pages).bar)).toEqual(["today", "spending", "money", "office"]);
+  });
+  it("is called Accounts when you both keep balances, or the name is long", () => {
+    expect(pagesFor({ me, partner, accounts: [card("z"), card("h")] }).find((p) => p.id === "money").label).toBe("Accounts");
+    const long = pagesFor({ me: { ...me, display_name: "Muhammad Zain" }, partner, accounts: [card("z")] }).find((p) => p.id === "money");
+    expect(long.label).toBe("Muhammad Zain's money");
+    expect(long.tab).toBe("Accounts");
+  });
+});
+
+describe("the accounts page's own name", () => {
+  const accounts = [{ id: "a", owner_id: "z", kind: "card", tracked: true, archived: false }];
+  it("uses what the owner called it, with a short tab", () => {
+    const n = walletNames({ me: { id: "z", display_name: "Zain", wallet_name: "His Income Stream" }, accounts });
+    expect(n).toEqual({ label: "His Income Stream", tab: "Income" });
+    expect(walletNames({ me: { id: "z", display_name: "Zain", wallet_name: "Vaults" }, accounts })).toEqual({ label: "Vaults", tab: "Vaults" });
+    expect(walletNames({ me: { id: "z", display_name: "Zain", wallet_name: "Our big family pot" }, accounts }).tab).toBe("Zain");
   });
 });

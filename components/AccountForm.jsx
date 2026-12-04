@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useDuo } from "./DuoProvider";
 
-export const acctEmoji = (a) => (a?.kind === "cash" ? "💵" : "💳");
+export const acctEmoji = (a) => a?.emoji || (a?.kind === "cash" ? "💵" : "💳");
 
 /** Add one of your own payment methods — a name and a kind, nothing else. Used inside the ＋ sheet
  *  (right where "paid with" is chosen) and in Us → Settings → Cards & accounts. */

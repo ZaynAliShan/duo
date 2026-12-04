@@ -13,6 +13,9 @@ import { copy } from "@/lib/copy";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { buildModel, cycleInfo, PHASES } from "@/lib/cycle";
 import { periodOf, inPeriod, byDay, byCategory, sumOf } from "@/lib/spend";
+import { acctEmoji } from "@/components/AccountForm";
+import { fetchMoney, trackedOf } from "@/lib/queries/money";
+import { balanceOf, checkDue } from "@/lib/balance";
 
 const DAYS_BACK = 70;
 
@@ -138,6 +141,7 @@ export default function TodayPage() {
             <WeekBars days={view.week.days} today={today} />
           </div>
         </button>
+        <AccountsTile today={today} />
         {officeShown && (
           <button className="week-tile office-tile" onClick={() => router.push("/office")} aria-label={`Office this month: ${fmt(view.office.total)} — open Office`}>
             <div className="row-top"><span className="label">🏢 Office · {format(fromKey(today), "MMMM")}</span><span className="go">office →</span></div>
@@ -252,6 +256,30 @@ export default function TodayPage() {
 function WeekBars({ days, today }) {
   const max = Math.max(1, ...days.map((x) => x.amt));
   return <div className="wt-bars" aria-hidden="true">{days.map((x) => <i key={x.k} className={x.k === today ? "on" : ""} style={{ height: Math.max(2, Math.round((x.amt / max) * 100)) + "%" }} />)}</div>;
+}
+
+/** 💼 Accounts: the wallet's total and each card's number, and — on the owner's Today — the quiet reminder line. */
+function AccountsTile({ today }) {
+  const { supabase, couple, me, accounts, tz, moneyReady, officeReady } = useDuo();
+  const router = useRouter();
+  const tracked = useMemo(() => trackedOf(accounts), [accounts]);
+  const key = tracked.map((a) => `${a.id}:${a.opening_on}:${a.opening_balance}`).join(",");
+  const [d] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
+    if (!couple || !moneyReady || !tracked.length) return null;
+    return fetchMoney(supabase, couple, tracked, { tz, month: today.slice(0, 7), officeReady });
+  }, [key, today, moneyReady, officeReady]);
+  if (!tracked.length || !d) return null;
+  const bals = tracked.map((a) => ({ a, b: balanceOf(a, d) }));
+  const total = bals.reduce((s, x) => s + (x.b?.amount || 0), 0);
+  const due = bals.filter((x) => x.a.owner_id === me.id && checkDue(x.b?.start, today));
+  return (
+    <button className="week-tile acc-tile" onClick={() => router.push("/accounts")} aria-label={`Accounts: about ${fmt(total)} — open the wallet`}>
+      <div className="row-top"><span className="label">💼 Accounts</span><span className="go">wallet →</span></div>
+      <div className="big">about <CountUp n={total} /></div>
+      <div className="sub acc-tile-cards">{bals.map(({ a, b }) => <span key={a.id}>{acctEmoji(a)} {b ? fmt(b.amount) : "—"}</span>)}</div>
+      {due.length > 0 && <div className="acc-tile-due">🧾 {due.length === 1 ? `${due[0].a.name}: balance check time` : "balance check time"}</div>}
+    </button>
+  );
 }
 
 function CountUp({ n }) {

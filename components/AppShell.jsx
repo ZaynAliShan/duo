@@ -27,7 +27,7 @@ export function Avatar({ profile, cls, size }) {
 }
 
 export default function AppShell({ children }) {
-  const { me, partner, couple, loading, loadError, reload, theme, flipTheme, supabase, toast } = useDuo();
+  const { me, partner, couple, accounts, loading, loadError, reload, theme, flipTheme, supabase, toast } = useDuo();
   const pathname = usePathname();
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
@@ -37,7 +37,7 @@ export default function AppShell({ children }) {
   const [addMode, setAddMode] = useState(null);  // a page asked for a particular tab of the ＋ sheet
   const [moved, setMoved] = useState(null); // names of pages that just left the tab bar for More
   // the phone bar has four slots; which pages fill them is a rule (lib/nav.js), not a list
-  const pages = useMemo(() => pagesFor({ me, partner }), [me, partner]);
+  const pages = useMemo(() => pagesFor({ me, partner, accounts }), [me, partner, accounts]);
   const { bar, more } = useMemo(() => tabSlots(pages), [pages]);
   const barKey = bar.map((n) => n.id).join(",");
   const bare = pathname.startsWith("/onboarding") || pathname.startsWith("/waiting");

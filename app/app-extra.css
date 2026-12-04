@@ -486,3 +486,103 @@ a.link-btn{display:inline-block;}
 .pick-cal .mbtn.now{background:var(--butter);color:#5A3A22;}
 .pick-cal .mbtn.sel{outline:3px solid var(--coral);outline-offset:-3px;}
 .pick-cal .mbtn:disabled{opacity:.35;cursor:default;}
+
+/* ============ Accounts (money step 4): the wallet ============ */
+.acc-page{max-width:none;}
+.acc-sum{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 4px 12px;font-weight:800;}
+.acc-sum .k{font-size:12.5px;color:var(--ink-soft);}
+.acc-sum .v{font-size:21px;font-weight:900;font-variant-numeric:tabular-nums;}
+.acc-sum .v i{font-style:normal;font-size:12.5px;color:var(--ink-soft);margin-right:3px;font-weight:800;}
+.acc-remind{display:flex;gap:8px;align-items:flex-start;background:var(--chip);border-radius:14px;padding:10px 13px;font-size:13.5px;font-weight:700;color:var(--ink-soft);margin-bottom:12px;}
+.acc-remind b{color:var(--ink);}
+/* the stack: every card is the same height, so switching is pure movement; the ones behind show their top strip */
+.wallet{display:flex;flex-direction:column;margin-bottom:12px;}
+.wcard{position:relative;border:none;text-align:left;width:100%;height:150px;flex:0 0 150px;border-radius:22px;padding:14px 16px;color:var(--ink);cursor:pointer;font:inherit;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--c) 55%,var(--card)),color-mix(in srgb,var(--c) 30%,var(--card)));
+  box-shadow:0 -1px 0 rgba(255,255,255,.4) inset,0 -6px 16px rgba(74,53,39,.10),0 8px 20px rgba(74,53,39,.14);will-change:transform;-webkit-tap-highlight-color:transparent;}
+.wcard:not(:last-child){margin-bottom:-98px;}
+.wcard:focus-visible{outline:3px solid var(--butter-deep);outline-offset:2px;}
+.wc-h{display:flex;align-items:center;gap:8px;font-weight:900;font-size:15px;}
+.wc-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.wc-rt{margin-left:auto;display:grid;justify-items:end;flex:0 0 auto;max-width:55%;}
+.wc-rt > *{grid-area:1/1;}
+.wc-amt{font-weight:900;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.wc-lbl{font-weight:800;font-size:12px;opacity:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.wcard.front .wc-amt{opacity:0;}
+.wcard.front .wc-lbl{opacity:.75;}
+.wc-big{font-size:28px;font-weight:900;margin-top:18px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;}
+.wc-big i{font-style:normal;font-size:13px;font-weight:800;opacity:.7;margin-right:4px;}
+.wc-wk{font-size:12px;font-weight:700;opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+@media (min-width:900px){
+  .wcard{height:168px;flex-basis:168px;padding:16px 20px;}
+  .wcard:not(:last-child){margin-bottom:-112px;}
+  .wc-big{font-size:32px;margin-top:22px;}
+}
+.w-under{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 14px 10px;margin-bottom:14px;box-shadow:var(--shadow);font-size:13.5px;font-weight:700;color:var(--ink-soft);}
+.wu-ev{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line);width:100%;}
+.wu-ev span:last-child{font-weight:800;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;}
+.wu-ev span.plus{color:var(--him-text);}
+.wu-ev.quiet{font-size:12.5px;opacity:.8;}
+button.wu-ev{border:none;border-bottom:1px dashed var(--line);background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+button.wu-ev:hover span:first-child{text-decoration:underline;text-decoration-color:var(--butter-deep);text-underline-offset:3px;}
+.wu-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:8px;}
+.wu-foot.due{color:var(--coral-deep);}
+.wu-links{display:flex;gap:14px;flex-wrap:wrap;padding-top:4px;font-size:13px;}
+.chipbtn{border:none;background:var(--chip);border-radius:999px;padding:9px 14px;min-height:40px;font-weight:800;font-size:13px;color:var(--ink);white-space:nowrap;cursor:pointer;}
+.chipbtn:hover{background:var(--butter);color:#5A3A22;}
+.acc-flow h4{font-size:15px;font-weight:800;margin:0 0 4px;}
+.af-bar{display:flex;height:16px;border-radius:999px;overflow:hidden;background:var(--chip);margin:10px 0 8px;}
+.af-bar span{display:block;height:100%;}
+.af-bar span.left{background:var(--him);opacity:.35;}
+.af-leg{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13.5px;font-weight:700;}
+.af-leg .k{display:flex;align-items:center;gap:7px;color:var(--ink-soft);}
+.af-leg .k i{width:9px;height:9px;border-radius:3px;display:inline-block;}
+.af-leg .v{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;}
+.af-leg .tot{border-top:1px solid var(--line);padding-top:5px;margin-top:2px;color:var(--ink);}
+.af-say{font-size:13.5px;font-weight:700;color:var(--ink-soft);margin:6px 0;}
+.acc-btns{display:flex;gap:10px;margin:0 0 10px;}
+/* one rhythm down the page: wallet → panel → December → buttons, the same gap each time */
+.acc-page .wallet,.acc-page .w-under,.acc-page .acc-flow{margin-bottom:14px;}
+@media (min-width:900px){.acc-page .wallet,.acc-page .w-under,.acc-page .acc-flow{margin-bottom:18px;}.acc-btns{gap:18px;}}
+.acc-btns .save-btn{flex:1;margin:0;}
+.acc-quiet{flex:1;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;font-weight:900;font-size:15px;cursor:pointer;min-height:48px;}
+.acc-more{display:block;margin:4px auto 20px;}
+@media (prefers-reduced-motion: reduce){.wcard{will-change:auto;}}
+
+/* the money sheets: ＋ income, move money, the bank says…, a card */
+.ms-title{text-align:center;font-weight:900;font-size:15px;margin:2px 0 0;}
+.ms-title small{display:block;font-weight:700;font-size:12px;color:var(--ink-soft);}
+.ms-remove{display:block;margin:0 auto 8px;border:none;background:none;color:var(--ink-soft);font-weight:800;font-size:13px;cursor:pointer;padding:6px 10px;}
+.ms-remove:hover{color:var(--coral-deep);}
+.ms-verdict{text-align:center;font-size:14px;font-weight:800;border-radius:16px;padding:10px 12px;margin:8px 0 4px;background:var(--chip);}
+.ms-verdict.ok{color:var(--him-text);}
+.ms-opts{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:8px;}
+.ms-opts .pick{min-height:40px;padding:8px 13px;font-size:13px;background:var(--card);}
+.ms-opts .pick.on{background:var(--butter);color:#5A3A22;}
+.ms-cats{margin-top:8px;}
+.card-sheet .pick-row{padding:10px 0 4px;}
+.cs-preview{margin:10px 0 12px;border-radius:18px;padding:14px 16px;font-weight:900;font-size:15px;display:flex;justify-content:space-between;gap:10px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--c) 55%,var(--card)),color-mix(in srgb,var(--c) 30%,var(--card)));}
+.cs-preview small{font-size:12px;font-weight:800;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-row{display:block;margin-bottom:10px;}
+.cs-row > span{display:block;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);margin:0 2px 5px;}
+.cs-row > span small{text-transform:none;letter-spacing:0;font-weight:700;opacity:.8;margin-left:4px;}
+.cs-row .note-input{margin-bottom:0;}
+.cs-looks{display:flex;flex-direction:column;gap:8px;}
+.cs-emojis,.cs-colors{display:flex;gap:6px;flex-wrap:wrap;}
+.cs-emojis button{width:38px;height:38px;flex:0 0 38px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-size:20px;cursor:pointer;}
+.cs-emojis button.on{background:var(--butter);border-color:var(--butter-deep);}
+.cs-colors button{width:32px;height:32px;border-radius:50%;border:3px solid transparent;cursor:pointer;}
+.cs-colors button.on{border-color:var(--ink);}
+.cs-bal{display:flex;gap:8px;align-items:center;}
+.cs-bal .note-input{flex:1;min-width:0;}
+.cs-note{margin:4px 2px 10px;}
+.acc-tile .big{font-size:24px;}
+.acc-tile-cards{display:flex;flex-wrap:wrap;gap:4px 12px;}
+.acc-tile-cards span{white-space:nowrap;}
+.acc-tile-due{margin-top:6px;font-size:13px;font-weight:800;color:var(--coral-deep);}
+.acc-title{all:unset;cursor:pointer;border-radius:10px;}
+.acc-title:hover{text-decoration:underline;text-decoration-color:var(--butter-deep);text-decoration-thickness:2px;text-underline-offset:6px;}
+.acc-title:focus-visible{outline:3px solid var(--butter-deep);outline-offset:3px;}
+.acc-rename{margin:4px 0 10px;}
+.acc-rename .note-input{font-family:var(--hand);font-size:24px;margin:0;}
