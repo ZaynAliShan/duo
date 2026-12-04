@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { alfalah, scb, faysal, detectBank, cleanName } from "../lib/statements/banks.js";
 import { rowsOf, cell, isHolder } from "../lib/statements/layout.js";
-import { buildReview, payloadOf, warningsFor, patternOf } from "../lib/statements/review.js";
+import { buildReview, payloadOf, warningsFor, patternOf, settle, bankAmount } from "../lib/statements/review.js";
 
 /* Made-up statements in each bank's layout: names, numbers and accounts are invented for the tests. */
 const W = 4.6; // a letter's width, roughly
@@ -176,6 +176,69 @@ describe("the review", () => {
     expect(p.income).toEqual([expect.objectContaining({ amount: 5000, received_on: "2026-01-02" })]);
     expect(p.moves.map((m) => m.kind).sort()).toEqual(["cash_out", "transfer"]);
     expect(p.rules).toEqual([{ pattern: "greenleafcafe", answer: "general", category_id: "food", to_account: null }]);
+  });
+  // "same one?" — the statement has the cafe on 3 Jan (Rs 1,200 + a Rs 20 fee), a Rs 800 transfer on 4 Jan, an ATM Rs 1,000 on 5 Jan
+  describe("near misses are asked about, never guessed", () => {
+    const none = { office: [], income: [], moves: [] }, ctx = { acct, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "other", accounts: myAccounts };
+    const mine = { ...none, entries: [{ id: "n1", kind: "expense", account_id: null, amount: 1150, day: "2026-01-08", category_id: "food" }] }; // Rs 70 less, 5 days late
+    const r = buildReview(st, { acct, rows: mine, myAccounts });
+    const cafe = r.items.find((x) => x.name === "Green Leaf Cafe");
+    it("doesn't match it and doesn't add it: it becomes a question", () => {
+      expect(r.matched).toHaveLength(0);
+      expect(cafe.near).toMatchObject({ table: "entries", id: "n1", amount: 1150 });
+      expect(cafe.start.t).toBe("general"); // what it becomes if it's a different payment
+      expect(settle(r, {})).toMatchObject({ open: [cafe], same: [] });
+      expect(settle(r, {}).items).not.toContain(cafe);
+    });
+    it("yes: your entry is linked and takes the bank's amount; nothing is added", () => {
+      const p = payloadOf(st, r, { [cafe.key]: { t: "same" } }, ctx);
+      expect(bankAmount(cafe)).toBe(1220);
+      expect(p.matched).toEqual([{ table: "entries", id: "n1", amount: 1220 }]);
+      expect(p.entries).toEqual([]);
+      expect(settle(r, { [cafe.key]: { t: "same" } }).same).toEqual([cafe]);
+    });
+    it("no: it's an ordinary new line again", () => {
+      const ans = { [cafe.key]: { t: "general", cat: null, to: null } };
+      expect(settle(r, ans).items).toContain(cafe);
+      const p = payloadOf(st, r, ans, ctx);
+      expect(p.matched).toEqual([]);
+      expect(p.entries).toEqual([expect.objectContaining({ amount: 1220, note: "Green Leaf Cafe" })]);
+      expect(p.rules).toEqual([]); // one answer about one line isn't a rule for the shop
+    });
+    it("leaves alone what's too far off: more than 10%, or more than a week", () => {
+      const far = (e) => buildReview(st, { acct, rows: { ...none, entries: [{ id: "f", kind: "expense", account_id: null, ...e }] }, myAccounts }).items.some((x) => x.name === "Green Leaf Cafe" && x.near);
+      expect(far({ amount: 1050, day: "2026-01-03" })).toBe(false);  // 14% less than the cafe
+      expect(far({ amount: 1220, day: "2026-01-12" })).toBe(false);  // 9 days late
+      expect(far({ amount: 1220, day: "2026-01-09" })).toBe(true);   // right amount, 6 days late: ask
+      expect(far({ amount: 1300, day: "2026-01-03", account_id: "V" })).toBe(false); // paid with another card: not this payment
+    });
+    it("asks about your partner's entry with no card, even when it's exact, and never touches it", () => {
+      const rp = buildReview(st, { acct, rows: { ...none, entries: [], theirs: [{ id: "h1", amount: 1220, day: "2026-01-03", category_id: "food" }] }, myAccounts });
+      const c = rp.items.find((x) => x.name === "Green Leaf Cafe");
+      expect(rp.matched).toHaveLength(0);
+      expect(c.near).toMatchObject({ id: "h1", theirs: true });
+      const p = payloadOf(st, rp, { [c.key]: { t: "same" } }, ctx);
+      expect(p.matched).toEqual([]);
+      expect(p.entries).toEqual([]);
+      expect(p.ignored).toHaveLength(1); // the line is left out; her entry stays hers
+    });
+    it("prefers yours to your partner's, and uses each logged row once", () => {
+      const both = buildReview(st, { acct, rows: { ...none, entries: [{ id: "n1", kind: "expense", account_id: null, amount: 1200, day: "2026-01-07" }], theirs: [{ id: "h1", amount: 1200, day: "2026-01-07" }, { id: "h2", amount: 990, day: "2026-01-05" }] }, myAccounts });
+      expect(both.items.find((x) => x.name === "Green Leaf Cafe").near.id).toBe("n1");
+      expect(both.items.find((x) => x.name === "Cash from an ATM").near.id).toBe("h2"); // Rs 10 off, same day
+      expect(both.items.filter((x) => x.near)).toHaveLength(2);
+    });
+    it("an exact match still needs no question, and a stale \"same\" answer falls back to the line's start", () => {
+      expect(rv.items.some((x) => x.near)).toBe(false);
+      const atm = rv.items.find((x) => x.name === "Cash from an ATM");
+      expect(payloadOf(st, rv, { [atm.key]: { t: "same" } }, ctx).moves.some((m) => m.kind === "cash_out")).toBe(true);
+    });
+    it("takes a claimed row out of \"you logged that the bank doesn't show\"", () => {
+      const on = buildReview(st, { acct, rows: { ...none, entries: [{ id: "n2", kind: "expense", account_id: "A", amount: 1180, day: "2026-01-06" }] }, myAccounts });
+      const c = on.items.find((x) => x.near);
+      expect(settle(on, {}).onlyInDuo.map((o) => o.row.id)).toEqual(["n2"]);
+      expect(settle(on, { [c.key]: { t: "same" } }).onlyInDuo).toEqual([]);
+    });
   });
   it("warns about the wrong card or a statement already added", () => {
     expect(warningsFor(st, { acct: { ...acct, statement_format: "scb" }, bankId: "faysal", bankName: "Faysal Bank", existing: [] }).map((w) => w.kind)).toEqual(["bank"]);

@@ -279,10 +279,10 @@ console.log("statements read from a file (money plan, step 5)");
   const { data: stId, error: aApply } = await A.rpc("apply_statement", { p });
   check(!aApply && !!stId, "A adds a statement to their own card in one go" + (aApply ? " — " + aApply.message : ""));
   const [{ data: e1 }, { data: e2 }, { data: o1 }, { data: i1 }, { data: m1 }] = await Promise.all([
-    A.from("entries").select("statement_id,account_id,source").eq("id", aExp2.id).single(),
+    A.from("entries").select("statement_id,account_id,source,amount").eq("id", aExp2.id).single(),
     A.from("entries").select("amount,source").eq("statement_id", stId).eq("source", "statement"),
     A.from("office_expenses").select("amount").eq("statement_id", stId), A.from("income").select("amount").eq("statement_id", stId), A.from("account_moves").select("kind,from_account").eq("statement_id", stId)]);
-  check(e1?.statement_id === stId && e1?.account_id === aCard.id && e1?.source === "manual", "the matched entry is linked and moved onto the card, still yours");
+  check(e1?.statement_id === stId && e1?.account_id === aCard.id && e1?.source === "manual" && Number(e1?.amount) === 1220, "the matched entry is linked and moved onto the card, still yours, its amount untouched");
   check(e2?.length === 1 && Number(e2[0].amount) === 650 && o1?.length === 1 && Number(o1[0].amount) === 99.5 && i1?.length === 1 && m1?.length === 2 && m1.every((m) => m.from_account === aCard.id),
     "it added the new expense (whole rupees), office item (paisa), income and both moves from the card");
   const { error: again } = await A.rpc("apply_statement", { p: { ...p, matched: [] } });
@@ -306,6 +306,23 @@ console.log("statements read from a file (money plan, step 5)");
     A.from("office_expenses").select("id").eq("item", "made up paper"), A.from("account_moves").select("id").eq("note", "made up").eq("amount", 50)]);
   check(!aRemove && e1b?.statement_id === null && e1b?.account_id === null && !gone1?.length && !gone2?.length && !gone3?.length,
     "removing it takes out what it added and puts the matched entry back as it was");
+  // "same one?" — a matched row may also take the bank's amount, and removing the statement gives its own amount back
+  const { data: nearE } = await A.from("entries").insert({ couple_id: cid, user_id: aId, kind: "expense", amount: 4800, category_id: cats[0].id }).select().single();
+  const base = { ...p, period_start: "2026-02-01", period_end: "2026-02-28", entries: [], office: [], income: [], moves: [], rules: [], ignored: [] };
+  const { error: zeroAmt } = await A.rpc("apply_statement", { p: { ...base, matched: [{ table: "entries", id: nearE.id, amount: 0 }] } });
+  check(!!zeroAmt, "a “same one” amount must be more than zero");
+  const { error: theirAmt } = await A.rpc("apply_statement", { p: { ...base, matched: [{ table: "entries", id: bEntryMatch.id, amount: 999 }] } });
+  const { data: bStill } = await B.from("entries").select("amount,statement_id").eq("id", bEntryMatch.id).single();
+  check(!!theirAmt && Number(bStill?.amount) === 5 && bStill?.statement_id === null, "A cannot change the amount of B's entry through a statement");
+  const { data: noSt } = await A.from("statements").select("id").eq("period_end", "2026-02-28");
+  check(!noSt?.length, "…and neither failed try left a statement behind");
+  const { data: st2, error: sameErr } = await A.rpc("apply_statement", { p: { ...base, matched: [{ table: "entries", id: nearE.id, amount: 5000.4 }] } });
+  const { data: n1 } = await A.from("entries").select("amount,statement_id,account_id").eq("id", nearE.id).single();
+  check(!sameErr && Number(n1?.amount) === 5000 && n1?.statement_id === st2 && n1?.account_id === aCard.id, "“same one”: A's entry is linked, moved onto the card and takes the bank's amount (whole rupees)" + (sameErr ? " — " + sameErr.message : ""));
+  const { error: rm2 } = await A.rpc("remove_statement", { p_id: st2 });
+  const { data: n2 } = await A.from("entries").select("amount,statement_id,account_id").eq("id", nearE.id).single();
+  check(!rm2 && Number(n2?.amount) === 4800 && n2?.statement_id === null && n2?.account_id === null, "removing that statement gives the entry its own amount back");
+  await A.from("entries").delete().eq("id", nearE.id);
   await A.from("entries").delete().eq("id", aExp2.id); await B.from("entries").delete().eq("id", bEntryMatch.id);
 }
 

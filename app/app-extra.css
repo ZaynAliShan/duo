@@ -619,6 +619,21 @@ button.st-it{cursor:pointer;}
 .st-lbl.general{background:color-mix(in srgb,var(--coral) 25%,var(--card));}
 .st-lbl.mine,.st-lbl.income{background:color-mix(in srgb,var(--him) 30%,var(--card));}
 .st-lbl.skip{background:none;border:1.5px dashed var(--line);color:var(--ink-soft);}
+/* "same one?" — a near miss gets its own box; the row shows what it looks like, the sheet shows both side by side */
+.st-sec.ask-me{border-color:var(--butter-deep);}
+.st-sec-h .ic.butter{background:var(--butter);color:#5A3A22;}
+.st-it.near{flex-wrap:wrap;}
+.st-note{flex:0 0 100%;margin-top:-6px;font-weight:700;font-size:12px;line-height:1.3;color:color-mix(in srgb,var(--butter-deep) 38%,var(--ink));overflow-wrap:anywhere;}
+.st-lbl.q{background:var(--butter);color:#5A3A22;}
+.st-lbl.same{background:color-mix(in srgb,var(--him) 30%,var(--card));}
+.st-cmp{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px 14px;margin:10px 0 12px;}
+.st-cmp > div{display:flex;align-items:baseline;gap:10px;padding:9px 0;font-size:13.5px;font-weight:800;}
+.st-cmp > div + div{border-top:1px solid var(--line);}
+.st-cmp .w{flex:0 0 96px;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);overflow-wrap:anywhere;}
+.st-cmp .n{flex:1;min-width:0;overflow-wrap:anywhere;}
+.st-cmp .n small{display:block;font-size:12px;font-weight:700;color:var(--ink-soft);}
+.st-cmp .a{font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.st-bar .save-btn.wait{background:var(--chip);color:var(--ink-soft);box-shadow:none;}
 .st-empty{padding:12px 0;font-size:13px;font-weight:700;color:var(--ink-soft);text-align:center;}
 .st-hint{font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:-4px 4px 12px;text-align:center;}
 /* the one button stays in sight while the lists scroll — above the phone's tab bar, at the bottom on a laptop */

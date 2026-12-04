@@ -48,7 +48,9 @@ const { data: card } = await admin.from("accounts").insert({ couple_id: cid, own
 const { data: cats } = await admin.from("categories").select("id,name").eq("couple_id", cid).order("sort");
 // logged by hand: the cafe and its fee as one amount, a day after the bank's date, with no card
 const { data: hand } = await admin.from("entries").insert({ couple_id: cid, user_id: zId, kind: "expense", amount: 1220, category_id: cats[0].id, note: "uistmt cafe", happened_at: "2026-01-04T07:00:00Z" }).select().single();
+let nearMine = null, nearHers = null; // made for the "same one?" part
 async function finish() {
+  for (const e of [nearMine, nearHers]) if (e) await admin.from("entries").delete().eq("id", e.id);
   const { data: sts } = await admin.from("statements").select("id").eq("account_id", card.id);
   const ids = (sts || []).map((s) => s.id);
   if (ids.length) for (const t of ["entries", "office_expenses", "income", "account_moves"]) await admin.from(t).delete().in("statement_id", ids).neq("id", hand.id);
@@ -97,9 +99,9 @@ try {
   const { data: st } = await admin.from("statements").select("*").eq("account_id", card.id).single();
   check(st?.entered === "read" && Number(st.closing_balance) === 1600 && st.period_start === "2026-01-01" && st.period_end === "2026-01-31", "the statement's numbers are kept (not the file)");
   const [{ data: h1 }, { data: ents }, { data: inc }, { data: mv }, { data: acc2 }] = await Promise.all([
-    admin.from("entries").select("statement_id,account_id").eq("id", hand.id).single(), admin.from("entries").select("amount,category_id,source,note").eq("statement_id", st.id).eq("source", "statement"),
+    admin.from("entries").select("statement_id,account_id,amount").eq("id", hand.id).single(), admin.from("entries").select("amount,category_id,source,note").eq("statement_id", st.id).eq("source", "statement"),
     admin.from("income").select("amount").eq("statement_id", st.id), admin.from("account_moves").select("kind,amount").eq("statement_id", st.id), admin.from("accounts").select("statement_format").eq("id", card.id).single()]);
-  check(h1?.statement_id === st.id && h1?.account_id === card.id, "your hand-logged cafe is linked and now on the card");
+  check(h1?.statement_id === st.id && h1?.account_id === card.id && Number(h1?.amount) === 1220, "your hand-logged cafe is linked and now on the card, still Rs 1,220");
   check(ents?.length === 1 && Number(ents[0].amount) === 480 && ents[0].category_id === cats[0].id, "Blue Door Books was added as General, in your category");
   check(inc?.length === 1 && Number(inc[0].amount) === 5000, "the money in was added as income");
   check(mv?.length === 2 && mv.some((m) => m.kind === "cash_out" && Number(m.amount) === 1000), "the ATM withdrawal became cash, and the transfer to your name a move");
@@ -122,9 +124,62 @@ try {
   console.log("removing it");
   await wallet(z);
   await z.locator(".wu-st .link-btn", { hasText: "remove" }).first().click(); await z.locator(".wu-st .link-btn", { hasText: "really" }).click(); await z.waitForTimeout(1500);
-  const [{ data: h2 }, { data: left }, { data: stGone }] = await Promise.all([admin.from("entries").select("statement_id,account_id").eq("id", hand.id).single(), admin.from("entries").select("id").eq("note", "Blue Door Books").eq("user_id", zId), admin.from("statements").select("id").eq("account_id", card.id)]);
+  const [{ data: h2 }, { data: left }, { data: stGone }] = await Promise.all([admin.from("entries").select("statement_id,account_id,amount").eq("id", hand.id).single(), admin.from("entries").select("id").eq("note", "Blue Door Books").eq("user_id", zId), admin.from("statements").select("id").eq("account_id", card.id)]);
   check(!stGone?.length && !left?.length && h2?.statement_id === null && h2?.account_id === null, "removing it takes out what it added and puts your cafe back as it was");
   check((await z.locator(".wcard.front .wc-big").innerText()).includes("100"), "the balance goes back to the starting one");
+
+  console.log("same one?");
+  // a near miss of yours (the books: Rs 30 less, three days late, no card) and one your partner logged with no card (the ATM cash, exact)
+  ({ data: nearMine } = await admin.from("entries").insert({ couple_id: cid, user_id: zId, kind: "expense", amount: 450, category_id: cats[1].id, note: "uistmt books", happened_at: "2026-01-09T07:00:00Z" }).select().single());
+  ({ data: nearHers } = await admin.from("entries").insert({ couple_id: cid, user_id: hId, kind: "expense", amount: 1000, category_id: cats[0].id, note: "uistmt cash", happened_at: "2026-01-05T07:00:00Z" }).select().single());
+  await upload(z, fakeFaysal({ holder: (zProf.display_name || "Zain").toUpperCase() + " RIVERS" }));
+  await z.waitForURL(/\/accounts\/statement/, { timeout: 20000 }); await z.waitForSelector(".st-sec"); await calm(z);
+  check((await secText(z, 0)).startsWith("2 might be ones you logged"), "a box at the top: " + await secText(z, 0));
+  check((await secText(z, 1)).startsWith("1 you already logged") && (await secText(z, 2)).startsWith("1 payment you didn't log"), "near misses are neither matched nor added: " + await secText(z, 1) + " · " + await secText(z, 2));
+  const nearRow = (t) => z.locator("button.st-it.near", { hasText: t });
+  check((await nearRow("Blue Door Books").innerText()).includes("you logged") && (await nearRow("Blue Door Books").innerText()).includes("Rs 450"), "the row says what it looks like: " + (await nearRow("Blue Door Books").innerText()).replace(/\s+/g, " "));
+  check(/to check first/.test(await z.locator(".st-bar .save-btn").innerText()), "the button waits: " + await z.locator(".st-bar .save-btn").innerText());
+  await z.locator(".st-bar .save-btn").click(); await z.waitForTimeout(600);
+  check(/accounts\/statement/.test(z.url()) && !(await admin.from("statements").select("id").eq("account_id", card.id)).data?.length, "pressing it early saves nothing");
+  await z.screenshot({ path: `${OUT}/same-box.png`, fullPage: true });
+  // the same box in dark, on the smallest phone and on a laptop
+  await z.waitForTimeout(3500); // let the note from the early press fade
+  const themeWas = await z.evaluate(() => { const t = document.documentElement.dataset.theme; document.documentElement.dataset.theme = "dark"; return t; });
+  await z.waitForTimeout(250); await z.screenshot({ path: `${OUT}/same-box-dark.png` });
+  await z.setViewportSize({ width: 320, height: 640 }); await z.waitForTimeout(350);
+  check(await noSideScroll(z) && await z.evaluate(() => [...document.querySelectorAll(".st-it.near > *")].every((e) => e.getBoundingClientRect().right <= innerWidth)), "the box fits a 320 px phone");
+  await z.screenshot({ path: `${OUT}/same-box-320-dark.png` });
+  await z.setViewportSize({ width: 1366, height: 860 }); await z.waitForTimeout(450);
+  check(await noSideScroll(z), "and a laptop");
+  await z.screenshot({ path: `${OUT}/same-box-laptop-dark.png` });
+  await z.setViewportSize({ width: 390, height: 844 }); await z.waitForTimeout(350);
+  await nearRow("Blue Door Books").click(); await z.waitForTimeout(400);
+  const sameSheet = await z.locator(".sheet.show").innerText();
+  check(sameSheet.includes("Same one?") && sameSheet.includes("Rs 480") && sameSheet.includes("Rs 450") && sameSheet.includes("your entry becomes Rs 480"), "the sheet shows both side by side and says what yes does");
+  await z.screenshot({ path: `${OUT}/same-sheet-dark.png` });
+  check(await z.evaluate(() => { const r = document.querySelector(".sheet.show").getBoundingClientRect(); return r.bottom <= innerHeight + 1 && r.top >= 0; }), "the sheet fits the screen");
+  await z.evaluate((t) => { document.documentElement.dataset.theme = t || "light"; }, themeWas); await z.waitForTimeout(250);
+  await z.screenshot({ path: `${OUT}/same-sheet.png` });
+  await z.locator(".sheet.show .st-big button", { hasText: "Yes, the same one" }).click(); await z.waitForTimeout(400);
+  await nearRow("Cash from an ATM").click(); await z.waitForTimeout(400);
+  const hersSheet = await z.locator(".sheet.show").innerText();
+  check(/logged/i.test(hersSheet) && hersSheet.includes("no card") && hersSheet.includes("entry stays as it is"), "your partner's entry is offered too, and yes would leave it alone");
+  await z.locator(".sheet.show .st-big button", { hasText: "No, a different payment" }).click(); await z.waitForTimeout(400);
+  check((await secText(z, 0)).startsWith("2 checked"), "both answered: " + await secText(z, 0));
+  check((await secText(z, 1)).startsWith("2 you already logged") && (await secText(z, 2)).startsWith("2 payments you didn't log"), "yes joins “already logged”, no joins “didn't log”: " + await secText(z, 1) + " · " + await secText(z, 2));
+  check(/Add 3 payments/.test(await z.locator(".st-bar .save-btn").innerText()), "the button is back: " + await z.locator(".st-bar .save-btn").innerText());
+  await z.screenshot({ path: `${OUT}/same-done.png`, fullPage: true });
+  await z.locator(".st-bar .save-btn").click(); await z.waitForURL(/\/accounts$/, { timeout: 20000 }); await z.waitForTimeout(1200);
+  const { data: st3 } = await admin.from("statements").select("id").eq("account_id", card.id).single();
+  const [{ data: m1 }, { data: hh }, { data: dup }, { data: cashOut }] = await Promise.all([admin.from("entries").select("amount,statement_id,account_id,category_id").eq("id", nearMine.id).single(), admin.from("entries").select("amount,statement_id,account_id").eq("id", nearHers.id).single(),
+    admin.from("entries").select("id").eq("note", "Blue Door Books").eq("user_id", zId), admin.from("account_moves").select("id").eq("statement_id", st3.id).eq("kind", "cash_out")]);
+  check(Number(m1?.amount) === 480 && m1?.statement_id === st3.id && m1?.account_id === card.id && m1?.category_id === cats[1].id, "yes: your entry is linked, on the card, Rs 480 now, category kept");
+  check(!dup?.length, "…and the books were not added a second time");
+  check(Number(hh?.amount) === 1000 && hh?.statement_id === null && hh?.account_id === null && cashOut?.length === 1, "no: the ATM cash was added, and your partner's entry is untouched");
+  await z.locator(".wu-st .link-btn", { hasText: "remove" }).first().click(); await z.locator(".wu-st .link-btn", { hasText: "really" }).click(); await z.waitForTimeout(1500);
+  const { data: m2 } = await admin.from("entries").select("amount,statement_id,account_id").eq("id", nearMine.id).single();
+  check(Number(m2?.amount) === 450 && m2?.statement_id === null && m2?.account_id === null, "removing the statement gives your entry its own amount back");
+  await admin.from("entries").delete().in("id", [nearMine.id, nearHers.id]); nearMine = nearHers = null;
 
   console.log("a file Duo can't read");
   await upload(z, fakeOther(), "something else.pdf"); await z.waitForTimeout(2500);
