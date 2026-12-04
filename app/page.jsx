@@ -82,9 +82,24 @@ const FEATURES = [
     ),
   },
   {
+    key: "money", e: "💸", name: "Money",
+    line: "Where it went, and what's left — on both phones.",
+    body: "Spending says the week or the month in one sentence you can tap. Your cards sit in a wallet with their balances, and a bank statement fills in what you forgot to log — read on your phone, never uploaded. Office money can live apart from household money.",
+    mock: (
+      <div className="mk mk-money">
+        <p className="mk-say"><u>This month</u> <u>we</u> <u>spent</u> Rs 52,400.</p>
+        <div className="mk-wallet">
+          <div className="mk-wc" style={{ top: 0, background: "#F4D6A8" }}><span>🗂️ Office</span><span>Rs 762,084</span></div>
+          <div className="mk-wc" style={{ top: 24, background: "#CDD3EA" }}><span>👛 Personal</span><span>Rs 14,773</span></div>
+        </div>
+        <p className="mk-bank">🧾 statement in · <b>adds up ✓</b></p>
+      </div>
+    ),
+  },
+  {
     key: "us", e: "💌", name: "Us",
     line: "Your story so far — and a letter every month.",
-    body: "Totals since day one, who spent what, soft monthly caps — never a scoreboard. Each month Duo writes a recap letter from last month's entries, to open together. Every photo you kept lives next door in Memories, as a polaroid wall.",
+    body: "Totals since day one — never a scoreboard. Each month Duo writes a recap letter from last month's entries, to open together. Every photo you kept lives next door in Memories, as a polaroid wall.",
     mock: (
       <div className="mk mk-us">
         <div className="env"><div className="flap" /><div className="letter">Dear us…</div></div>
@@ -179,7 +194,7 @@ export default function Landing() {
 
       <section className="ld-feats">
         <p className="eyebrow rv">what's inside</p>
-        <h2 className="rv">One house, eight little rooms — here are five.</h2>
+        <h2 className="rv">One house, lots of little rooms — here are six.</h2>
         <div className="feat-list">
           {FEATURES.map((f, i) => (
             <article key={f.key} className={"feat rv" + (i % 2 ? " flip" : "")} style={{ "--i": i }}>

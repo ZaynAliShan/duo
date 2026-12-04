@@ -35,7 +35,9 @@ const noSideScroll = (page) => page.evaluate(() => document.documentElement.scro
 const sumText = (page) => page.locator(".acc-sum .v").innerText().then((t) => Number(t.replace(/[^\d]/g, "")));
 const frontName = (page) => page.locator(".wcard.front .wc-nm").innerText().then((t) => t.replace(/^\S+\s/, "").trim());
 const press = async (page, digits) => { for (const k of digits) await page.locator(`.sheet.show .keys button[aria-label="${k === "." ? "decimal point" : k}"]`).click(); };
-const open = async (page) => { await page.goto(BASE + "/accounts"); await page.waitForLoadState("networkidle"); await page.waitForSelector(".wcard", { timeout: 15000 }); await page.waitForTimeout(400); };
+// first visits show a tip over the page (at most two a day): tap it away like a person would
+const calm = async (p) => { await p.waitForTimeout(500); for (let i = 0; i < 3 && await p.locator(".nux-layer.show").count(); i++) { await p.locator(".nux-layer.show").click({ position: { x: 5, y: 5 } }).catch(() => {}); await p.waitForTimeout(400); } };
+const open = async (page) => { await page.goto(BASE + "/accounts"); await page.waitForLoadState("networkidle"); await page.waitForSelector(".wcard", { timeout: 15000 }); await calm(page); };
 
 // ---------- the seeded couple, two made-up cards ----------
 const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });

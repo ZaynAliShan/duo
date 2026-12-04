@@ -20,8 +20,15 @@ const TAB_COACH = (p) => ({
   cal: "Spending days, plans, countdowns — money-life and life-life on the same page. Tap any day for its story.",
   spending: "Where the money went, week by week — always about the two of you as a team, never a leaderboard. Tap an underlined word to change the view. No red in here, ever.",
   office: "Office money lives here, day by day — kept apart from your household spending. Tap a bar to open that day 🏢",
+  accounts: "Your cards, in a wallet. Each one shows about what's in it: the bank's number plus what you log. Tap a card behind to bring it forward 💼",
+  statement: "Duo already found what you logged. Tap anything that wasn't what it says, then one button adds the rest 🧾",
   us: "Your story so far, last month's recap, and your settings 💛",
 });
+// at most two nudges a day (the ＋ hint on day one counts): a tip that doesn't fit waits for another day
+const NUDGES_A_DAY = 2;
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const nudgesLeft = (n) => NUDGES_A_DAY - (n?.nudged?.day === todayStr() ? n.nudged.n : 0);
+const nudgedOnce = (n) => ({ day: todayStr(), n: (n?.nudged?.day === todayStr() ? n.nudged.n : 0) + 1 });
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { seenTabs: {} }; } catch { return { seenTabs: {} }; } };
 const save = (n) => { try { localStorage.setItem(KEY, JSON.stringify(n)); } catch {} };
 
@@ -48,10 +55,10 @@ export default function NuxTour({ onAdd }) {
   // per-tab coach marks, once each — marked seen when dismissed, not when scheduled
   useEffect(() => {
     if (!nux?.welcomed) return;
-    const pane = pathname.slice(1).split("/")[0];
+    const pane = pathname.startsWith("/accounts/statement") ? "statement" : pathname.slice(1).split("/")[0];
     const texts = TAB_COACH(p);
-    if (texts[pane] && !nux.seenTabs?.[pane]) {
-      const t = setTimeout(() => setCoach({ text: texts[pane], pane }), 380);
+    if (texts[pane] && !nux.seenTabs?.[pane] && nudgesLeft(nux) > 0 && !coach) {
+      const t = setTimeout(() => { setNux((n) => ({ ...n, nudged: nudgedOnce(n) })); setCoach({ text: texts[pane], pane }); }, 380);
       return () => clearTimeout(t);
     }
   }, [pathname, nux?.welcomed, nux?.seenTabs]);
@@ -71,7 +78,7 @@ export default function NuxTour({ onAdd }) {
   if (!nux) return null;
   if (!nux.welcomed) {
     const cards = CARDS(p), c = cards[step];
-    const finish = () => { set({ welcomed: true }); setTimeout(() => setCoach({ text: "Log anything — money or a moment. Under 10 seconds, promise ⏱", add: true }), 600); };
+    const finish = () => { setNux((n) => ({ ...n, welcomed: true, nudged: nudgedOnce(n) })); setTimeout(() => setCoach({ text: "Log anything — money or a moment. Under 10 seconds, promise ⏱", add: true }), 600); };
     return (
       <div className="nux-welcome">
         <div className="nux-wcard" key={step}>

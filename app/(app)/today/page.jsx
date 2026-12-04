@@ -102,13 +102,16 @@ export default function TodayPage() {
     const savedBy = {}; d.contribs.forEach((c) => { savedBy[c.goal_id] = (savedBy[c.goal_id] || 0) + Number(c.amount); });
     const jars = d.goals.map((g) => ({ ...g, saved: savedBy[g.id] || 0, pct: Math.min(100, Math.round((savedBy[g.id] || 0) / Number(g.target_amount) * 100)) }));
     const teaser = partner ? d.notes.find((n) => n.user_id === partner.id) : null;
+    // your own cycle, if you track one: shown whether or not you share it (the cycle page is under More now)
+    let myCyc = null;
+    { const rows = d.cycles.filter((c) => c.user_id === me.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); myCyc = info ? { info, meta: PHASES[info.phase] } : { stale: true }; } }
     // partner's cycle, if she shares
     let cyc = null;
     if (partner) { const rows = d.cycles.filter((c) => c.user_id === partner.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); if (info) cyc = { info, meta: PHASES[info.phase] }; } }
     const lastPing = partner ? d.pings.find((p) => p.from_user === partner.id) || null : null;
     const offToday = d.office.filter((x) => x.spent_on === today);
     const office = { total: d.office.reduce((s, x) => s + Number(x.amount), 0), n: offToday.length, today: offToday.reduce((s, x) => s + Number(x.amount), 0) };
-    return { week, office, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, lastPing };
+    return { week, office, spent, mine, savedToday, streak, myCi, theirCi, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), jars, teaser, cyc, myCyc, lastPing };
   }, [d, today, me?.id, partner?.id, categories]);
 
   async function ping(e) {
@@ -208,6 +211,20 @@ export default function TodayPage() {
             <Link href="/cal/fin" className="cd-pill add">＋ add a date</Link>
           </div>
 
+          {view.myCyc?.stale && (
+            <button className="cyc-partner cyc-mine" style={{ "--ph": "var(--rose)" }} onClick={() => router.push("/cycle")} aria-label="Your cycle — log your last period to see your phase">
+              <span className="cp-emoji">🌸</span>
+              <span className="cp-txt"><b>You · it's been a while</b><span>log when your last period started and your phase shows here again</span></span>
+              <span className="go">→</span>
+            </button>
+          )}
+          {view.myCyc && !view.myCyc.stale && (
+            <button className="cyc-partner cyc-mine" style={{ "--ph": view.myCyc.meta.arc }} onClick={() => router.push("/cycle")} aria-label={`Your cycle: ${view.myCyc.meta.name} phase, day ${view.myCyc.info.day} — open your cycle page`}>
+              <span className="cp-emoji">{view.myCyc.meta.e}</span>
+              <span className="cp-txt"><b>You · {view.myCyc.meta.name.toLowerCase()} phase, day {view.myCyc.info.day}</b><span>{view.myCyc.meta.feel}</span>{!me.cycle_shared && <span className="cp-private">🔒 just for you</span>}</span>
+              <span className="go">→</span>
+            </button>
+          )}
           {view.cyc && (
             <button className="cyc-partner" onClick={() => router.push("/cycle")} aria-label={`${pName}'s cycle — see the cycle page`}>
               <span className="cp-emoji">🌸</span>

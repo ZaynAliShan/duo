@@ -648,3 +648,6 @@ button.st-it{cursor:pointer;}
 .st-post-r{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:13.5px;font-weight:700;}
 .st-post-r:last-child{border-bottom:none;}
 .st-post-r small{display:block;font-size:11.5px;color:var(--ink-soft);}
+/* your own cycle card on Today: the partner card's shape, tinted with the phase */
+.cyc-mine{background:color-mix(in srgb,var(--ph) 20%,var(--card));}
+.cyc-partner .cp-txt .cp-private{display:inline-block;width:auto;margin-top:6px;font-family:var(--round);font-size:11px;line-height:1.4;font-weight:800;background:var(--chip);border-radius:999px;padding:3px 9px;color:var(--ink-soft);}

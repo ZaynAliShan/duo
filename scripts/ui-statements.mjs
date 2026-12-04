@@ -33,7 +33,9 @@ async function login(page, email) {
   if (await page.locator(".moved-note").isVisible()) { await page.locator(".moved-note").click(); await page.waitForTimeout(200); }
 }
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
-const wallet = async (p) => { await p.goto(BASE + "/accounts"); await p.waitForLoadState("networkidle"); await p.waitForSelector(".wcard", { timeout: 15000 }); await p.waitForTimeout(500); };
+// first visits show a tip over the page (at most two a day): tap it away like a person would
+const calm = async (p) => { await p.waitForTimeout(500); for (let i = 0; i < 3 && await p.locator(".nux-layer.show").count(); i++) { await p.locator(".nux-layer.show").click({ position: { x: 5, y: 5 } }).catch(() => {}); await p.waitForTimeout(400); } };
+const wallet = async (p) => { await p.goto(BASE + "/accounts"); await p.waitForLoadState("networkidle"); await p.waitForSelector(".wcard", { timeout: 15000 }); await calm(p); };
 const upload = async (p, buf, name = "made-up statement.pdf") => { await p.locator('input[type=file][aria-label^="a statement for"]').setInputFiles({ name, mimeType: "application/pdf", buffer: buf }); };
 const secText = (p, n) => p.locator(".st-sec-h .tx").nth(n).innerText().then((t) => t.replace(/\s+/g, " "));
 
@@ -66,7 +68,7 @@ try {
   check(await z.locator(".wu-links").getByText("＋ add a statement").count() === 1, "the card has “＋ add a statement”");
   await upload(z, fakeFaysal({ holder: (zProf.display_name || "Zain").toUpperCase() + " RIVERS" }));
   await z.waitForURL(/\/accounts\/statement/, { timeout: 20000 });
-  await z.waitForSelector(".st-sec", { timeout: 15000 });
+  await z.waitForSelector(".st-sec", { timeout: 15000 }); await calm(z);
   check((await z.locator(".pane-title").innerText()).includes("January statement"), "the review is named for the statement's month");
   check((await z.locator(".st-sub").innerText()).includes("Faysal Bank") && (await z.locator(".st-sub").innerText()).includes("add up"), "it says which bank, the dates, and that the numbers add up");
   check((await secText(z, 0)).startsWith("1 you already logged"), "1 you already logged (the cafe + its fee, a day off): " + await secText(z, 0));
@@ -86,7 +88,7 @@ try {
   check(bar.includes("Rs 1,600") && /Add 4 payments/.test(bar), "the button adds 4 payments and says the card will show Rs 1,600: " + bar.replace(/\s+/g, " "));
   check(await z.evaluate(() => { const b = document.querySelector(".st-bar").getBoundingClientRect(); return b.bottom <= innerHeight; }), "the button stays on screen");
   // leaving midway keeps the review
-  await wallet(z); await z.goto(BASE + `/accounts/statement?a=${card.id}`); await z.waitForSelector(".st-sec");
+  await wallet(z); await z.goto(BASE + `/accounts/statement?a=${card.id}`); await z.waitForSelector(".st-sec"); await calm(z);
   check((await z.locator("button.st-it", { hasText: "Blue Door Books" }).innerText()).includes(cats[0].name), "leaving and coming back keeps your answers");
   await z.locator(".st-bar .save-btn").click();
   await z.waitForURL(/\/accounts$/, { timeout: 20000 }); await z.waitForTimeout(1200);
@@ -107,13 +109,13 @@ try {
   await z.screenshot({ path: `${OUT}/after.png` });
 
   console.log("Feed");
-  await z.goto(BASE + "/feed"); await z.waitForLoadState("networkidle"); await z.waitForTimeout(800);
+  await z.goto(BASE + "/feed"); await z.waitForLoadState("networkidle"); await calm(z);
   const post = z.locator(".st-post").first();
   check(await post.count() === 1 && (await post.innerText()).includes("1 expense from"), "the Feed shows one card for the statement");
 
   console.log("the same file again");
   await wallet(z); await upload(z, fakeFaysal({ holder: (zProf.display_name || "Zain").toUpperCase() + " RIVERS" }));
-  await z.waitForURL(/\/accounts\/statement/, { timeout: 20000 }); await z.waitForSelector(".st-sec");
+  await z.waitForURL(/\/accounts\/statement/, { timeout: 20000 }); await z.waitForSelector(".st-sec"); await calm(z);
   check((await z.locator(".st-warn.stop").innerText()).includes("already added"), "it says you've already added it");
   check(await z.locator(".st-bar .save-btn").isDisabled(), "and the button won't add it twice");
 
@@ -139,7 +141,7 @@ try {
   console.log("laptop");
   const lc = await browser.newContext({ viewport: { width: 1366, height: 860 } }); const l = await lc.newPage(); watch(l);
   await login(l, "a@duo.test"); await wallet(l); await upload(l, fakeFaysal({ holder: "SAM RIVERS" }));
-  await l.waitForURL(/\/accounts\/statement/, { timeout: 20000 }); await l.waitForSelector(".st-sec");
+  await l.waitForURL(/\/accounts\/statement/, { timeout: 20000 }); await l.waitForSelector(".st-sec"); await calm(l);
   check(await noSideScroll(l), "the review fits a laptop");
   await l.screenshot({ path: `${OUT}/laptop.png` });
   await l.evaluate((id) => localStorage.removeItem("duo-statement-" + id), card.id);
