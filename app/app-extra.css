@@ -1062,6 +1062,106 @@ button.st-it{cursor:pointer;}
 .lp-rail{flex:1;height:3px;border-radius:2px;background:var(--line);margin:12px 6px 0;}
 .lp-rail.done{background:var(--sage-deep,#2E7D57);}
 .lp-btns{display:flex;gap:10px;margin-top:18px;}
+/* the line pop-up borrows the ＋ sheet's look, which has no bottom padding (that sheet pins its Save bar to the bottom) — give its buttons room */
+.sheet.add-sheet.lp-sheet{padding-bottom:calc(22px + env(safe-area-inset-bottom, 0px));}
 .lp-btns > *{flex:1;margin:0;}
 .lp-done{border:none;border-radius:18px;background:var(--chip);color:var(--ink);font-weight:900;font-size:15px;min-height:48px;cursor:pointer;}
 .lp-when{white-space:nowrap;}
+
+/* ───── Spending: the slip and the cards (Zain's pick, 6 Dec — duo-spending-slipcards.html, option 2) ───── */
+:root{--table:#EBDCC4;--paper:#FFFEF8;--paper-ink:#3E2E22;--mono:"SF Mono",ui-monospace,Menlo,"Courier New",monospace;}
+@media (prefers-color-scheme: dark){:root{--table:#3A2D22;--paper:#EFE5D2;}}
+:root[data-theme="light"]{--table:#EBDCC4;--paper:#FFFEF8;}
+:root[data-theme="dark"]{--table:#3A2D22;--paper:#EFE5D2;}
+/* the page is a table the slip lies on */
+body:has(.spx){background-color:var(--table);background-image:radial-gradient(rgba(74,53,39,.06) 1px,transparent 1.3px);background-size:7px 7px;}
+.spx-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0;}
+/* the sentence, on the table */
+.spx-say{padding-top:4px;}
+.spx-say .say{text-align:left;font-size:25px;line-height:1.42;margin:4px 0 0;text-wrap:pretty;}
+.spx-say .say .num{font-family:var(--round);font-weight:900;font-size:27px;}
+.spx-say .say-w{padding:0 2px;border-bottom:2px dashed color-mix(in srgb,var(--ink) 45%,transparent);}
+.spx-s2{display:inline-block;font-size:18px;line-height:1.35;margin-top:3px;}
+.spx-say .sp-delta{text-align:left;font-family:var(--round);font-size:12.5px;font-weight:800;margin-top:5px;}
+.spx-say .say-hint{text-align:left;margin:10px 0 0;}
+.spx-pop{background:var(--card);border-radius:20px;box-shadow:var(--shadow-big);padding:10px 14px 12px;margin-top:8px;max-width:400px;}
+@media (min-width:900px){.spx-say .say{font-size:28px;} .spx-say .say .num{font-size:30px;} .spx-s2{font-size:19px;}}
+@media (max-width:360px){.spx-say .say{font-size:22px;} .spx-say .say .num{font-size:24px;} .spx-s2{font-size:16px;}}
+/* your own expenses with no card */
+.spx-tag{display:flex;align-items:center;gap:10px;width:100%;max-width:520px;margin:14px 0 0;border:none;cursor:pointer;text-align:left;font:inherit;color:var(--ink);background:color-mix(in srgb,var(--butter) 32%,var(--card));border-radius:16px;padding:10px 14px;font-size:13px;font-weight:800;box-shadow:var(--shadow);}
+.spx-tag > span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+@media (max-width:380px){.spx-tag-amt{display:none;}}
+.spx-tag em{font-style:normal;font-family:var(--hand);font-weight:400;font-size:15px;color:var(--you-text);white-space:nowrap;}
+/* the slip on the left, the cards beside it (laptop); one under the other (phone) */
+.spx-grid{margin-top:16px;}
+@media (min-width:900px){.spx-grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:30px;align-items:start;margin-top:20px;}}
+.slip-col{max-width:340px;margin:0 auto;}
+@media (min-width:900px){.slip-col{margin:0;}}
+.slip-prn{position:relative;z-index:2;height:30px;border-radius:14px 14px 8px 8px;background:linear-gradient(#5B4434,#3E2E22);box-shadow:0 6px 14px rgba(40,26,16,.25);}
+.slip-prn::before{content:"";position:absolute;left:14px;right:14px;bottom:7px;height:5px;border-radius:3px;background:#1F1610;}
+.slip-prn::after{content:"";position:absolute;right:14px;top:6px;width:6px;height:6px;border-radius:50%;background:#9EE08F;box-shadow:0 0 6px #9EE08F;}
+.slip-wrap{position:relative;margin:-8px 12px 0;overflow:hidden;padding-bottom:16px;}
+.slip{--zz:10px;position:relative;background:var(--paper);color:var(--paper-ink);font-family:var(--mono);font-size:12.5px;line-height:1.3;padding:22px 20px 30px;box-shadow:0 8px 16px rgba(40,26,16,.14);animation:slipPrint 1.5s cubic-bezier(.3,.7,.3,1) both;
+  -webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - var(--zz)) no-repeat,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/calc(var(--zz)*2) var(--zz) repeat-x;
+  mask:linear-gradient(#000,#000) top/100% calc(100% - var(--zz)) no-repeat,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/calc(var(--zz)*2) var(--zz) repeat-x;}
+@keyframes slipPrint{from{transform:translateY(-100%);}}
+.slip-hdr{text-align:center;font-weight:800;letter-spacing:.08em;font-size:12px;line-height:1.4;text-transform:uppercase;}
+.slip-hdr b{display:block;font-family:var(--hand);font-size:24px;letter-spacing:0;font-weight:400;text-transform:none;margin-bottom:4px;}
+.slip-dsh{border-top:1.5px dashed rgba(62,46,34,.35);margin:14px 0;}
+.slip-ln{display:flex;flex-direction:column;gap:5px;width:100%;border:none;background:none;padding:4px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:6px;line-height:1.3;}
+.slip-ln + .slip-ln{margin-top:4px;}
+.slip-ln:hover,.slip-ln.on{background:rgba(255,217,122,.32);}
+.slip-ln .t{display:flex;align-items:baseline;gap:4px;}
+.slip-ln .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;}
+.slip-ln .ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
+.slip-ln .am{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.slip-ln .mb{display:block;height:4px;margin-left:24px;border-radius:2px;background:rgba(62,46,34,.08);overflow:hidden;}
+.slip-ln .mb i{display:block;height:100%;border-radius:2px;transform-origin:left;animation:slipGrow 1s cubic-bezier(.22,1,.36,1) 1.1s both;}
+@keyframes slipGrow{from{transform:scaleX(0);}}
+.slip-none{text-align:center;padding:6px 0;}
+.slip-tt{display:flex;justify-content:space-between;font-weight:900;font-size:17px;line-height:1.2;}
+.slip-vs{display:flex;justify-content:space-between;font-size:12px;margin-top:6px;}
+.slip-sec{text-align:center;font-size:11px;letter-spacing:.1em;font-weight:700;margin-bottom:10px;}
+.slip-who{display:flex;justify-content:center;gap:34px;}
+.slip .stamp{width:68px;height:68px;border-radius:50%;border:2.5px solid var(--fc);color:var(--fc);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--round);font-weight:900;transform:rotate(var(--r,-8deg));opacity:.9;line-height:1.05;position:relative;}
+.slip .stamp::before{content:"";position:absolute;inset:3px;border-radius:50%;border:1px dashed var(--fc);}
+.slip .stamp b{font-size:18px;}
+.slip .stamp small{font-size:8.5px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;}
+.slip .stamp.off{opacity:.25;}
+.slip-thx{text-align:center;font-family:var(--hand);font-size:16px;margin-top:16px;}
+.slip-small{text-align:center;font-size:10.5px;opacity:.7;margin-top:4px;}
+/* Today's cards: a strip on a phone, two by two beside the slip on a laptop */
+.spx-cards-col{margin-top:16px;}
+@media (min-width:900px){.spx-cards-col{margin-top:0;padding-top:30px;} .spx .td-strip{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.td-card.sg{background:color-mix(in srgb,var(--sage) 26%,var(--card));}
+.spx-card .td-wk{height:84px;margin-top:auto;padding-top:10px;}
+.spx-wk.tight{gap:2px;}
+.spx-wk.tight button{font-size:8.5px;}
+.spx-wk.tight button i{border-radius:3px 3px 1px 1px;}
+.spx-wk button.fut i{background:none;outline:1.5px dashed color-mix(in srgb,var(--ink) 22%,transparent);outline-offset:-1.5px;}
+.spx-card .td-lb .go{border:none;background:none;padding:0;cursor:pointer;}
+.spx-tb{display:flex;align-items:flex-end;gap:5px;height:96px;margin-top:auto;padding-top:8px;}
+.spx-tb button{flex:1;min-width:0;border:none;background:none;padding:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;font:inherit;font-size:9.5px;font-weight:800;color:var(--ink-soft);cursor:pointer;}
+.spx-tb u{text-decoration:none;font-size:9px;white-space:nowrap;}
+.spx-tb i{display:block;width:100%;max-width:26px;border-radius:6px 6px 2px 2px;background:color-mix(in srgb,var(--ink) 16%,transparent);flex:0 0 auto;}
+.spx-tb button.on{color:var(--ink);}
+.spx-tb button.on i{background:var(--coral-deep);}
+.spx-tb span{white-space:nowrap;}
+.spx-seg{margin:12px 0 6px;}
+.spx-lrow{padding:3px 0;}
+.spx-top{margin-top:6px;}
+.spx-br{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px;font-weight:700;}
+.spx-br + .spx-br{border-top:1px dashed var(--line);}
+.spx-br .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.spx-br .tx small{color:var(--ink-soft);font-size:11.5px;}
+.spx-br .am{font-weight:900;font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap;}
+/* a category's (or a day's) entries */
+.spx-sh-big{font-size:28px;font-weight:900;font-variant-numeric:tabular-nums;margin:2px 0 4px;}
+.spx-sh-big small{font-size:13px;font-weight:700;color:var(--ink-soft);margin-left:8px;}
+.spx-plan{background:var(--chip);border-radius:14px;padding:10px 12px;font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:8px 0 6px;}
+.spx-plan b{color:var(--ink);}
+.spx-plan a{color:var(--you-text);font-weight:800;text-decoration:none;}
+.spx-plan .cap-bar{margin:7px 0;}
+.spx-rows{margin-top:4px;}
+.spx-done{margin-top:12px;}
+@media (prefers-reduced-motion: reduce){.slip,.slip-ln .mb i{animation:none;}}

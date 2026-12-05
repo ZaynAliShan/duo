@@ -225,11 +225,17 @@ try {
   await z.waitForTimeout(300); await z.screenshot({ path: `${OUT}/phone-dark.png`, fullPage: true });
   await z.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 
-  console.log("Spending shows the plans added up, read-only");
-  await z.goto(BASE + "/spending"); await z.waitForSelector("#caps", { timeout: 20000 }); await calm(z);
-  const caps = await text(z, "#caps");
-  check(caps.includes("This month's plan") && caps.includes(food.name) && caps.includes("Rs 20,000") && caps.includes(groc.name) && caps.includes("Rs 5,000"), "Spending adds every card's plan: " + caps.slice(0, 160));
-  check(await z.locator("#caps input").count() === 0 && await z.locator("#caps a[href='/budget']").count() >= 1, "nothing to type there — a link to Budget instead");
+  console.log("Spending shows a category's plans added up, read-only, when you tap its line on the slip");
+  const { data: mk } = await admin.from("entries").insert({ couple_id: cid, user_id: zId, kind: "expense", amount: 111, category_id: food.id, account_id: zFirst.id, note: "uibudget plan", happened_at: new Date().toISOString() }).select("id").single();
+  try {
+    await z.goto(BASE + "/spending"); await z.waitForSelector(".slip-ln", { timeout: 20000 }); await calm(z);
+    await z.locator(".sp-say .say-w").first().click(); await z.locator(".sp-area .tabs-quiet button", { hasText: "Month" }).click(); await z.locator(".sp-say .say-w").first().click(); await z.waitForTimeout(1600);
+    await z.locator(".slip-ln", { hasText: food.name }).first().click(); await z.waitForSelector(".sheet.show .spx-plan", { timeout: 8000 });
+    const plan = await text(z, ".sheet.show .spx-plan");
+    check(plan.includes(monthName) && plan.includes("of Rs 20,000 planned"), "Spending adds every card's plan for Food: " + plan.slice(0, 120));
+    check(await z.locator(".sheet.show .spx-plan input").count() === 0 && await z.locator(".sheet.show .spx-plan a[href='/budget']").count() === 1, "nothing to type there — a link to Budget instead");
+    await z.keyboard.press("Escape"); await z.waitForTimeout(300);
+  } finally { if (mk?.id) await admin.from("entries").delete().eq("id", mk.id); }
 
   console.log("a laptop: a column of cards");
   const lap = await browser.newContext({ viewport: { width: 1280, height: 860 } });
