@@ -69,5 +69,7 @@ for (const [who, email, vp] of [["zain-mobile", "a@duo.test", { width: 390, heig
   await ctx.close();
 }
 await browser.close();
+// the entries the add-sheet check made: take them out again, so a run leaves the couple as it found it
+await admin.from("entries").delete().eq("note", "ui-check chai");
 console.log(problems ? `\n${problems} problem(s)` : "\nUI walk-through clean 💛");
 process.exit(problems ? 1 : 0);
