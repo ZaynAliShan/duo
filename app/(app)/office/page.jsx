@@ -8,7 +8,10 @@ import DateField from "@/components/DateField";
 import { Marked } from "@/components/ExpenseSentence";
 import { fetchAll } from "@/lib/queries/all";
 import { fmt, fmtShort, todayKey, fromKey } from "@/lib/format";
-import { officeDays, officeNum, officeCsv, parseOfficeAmount, dayName, itemIndex, suggestItems } from "@/lib/office";
+import { officeDays, officeNum, officeCsv, parseOfficeAmount, dayName, itemIndex, suggestItems, isMisc, itemKey, itemsFor, regularsFor } from "@/lib/office";
+import Sheet from "@/components/Sheet";
+import Roll from "@/components/Roll";
+import { PAY_COLORS, PAY_CASH, PAY_NONE } from "@/lib/palette";
 
 const monthName = (m, today) => format(fromKey(m + "-01"), m.slice(0, 4) === today.slice(0, 4) ? "MMMM" : "MMMM yyyy");
 const plural = (n) => `${n} ${n === 1 ? "item" : "items"}`;
@@ -41,55 +44,51 @@ export default function OfficePage() {
 }
 
 function Ledger({ d, today, loggers, error, refresh }) {
-  const { supabase, me, nameOf, accountOf, toast } = useDuo();
+  const { supabase, couple, me, nameOf, accountOf, accounts, toast, regularsReady } = useDuo();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [word, setWord] = useState(false);
-  const [sel, setSel] = useState(undefined);        // the open day; undefined = the latest one, null = none
-  const [miscOpen, setMiscOpen] = useState(() => new Set());
+  const [sheet, setSheet] = useState(null);        // { t: "item", key } | { t: "day", k }
   const [editing, setEditing] = useState(null);
   const [armed, setArmed] = useState(null);         // an import about to be taken out
-  const pinRef = useRef(), barsRef = useRef();
   const iLog = !!me.office_on, both = loggers.length === 2;
 
-  // arriving from an import (or a link) with ?d=YYYY-MM-DD: open that day
+  // your corrections to "↻ regular bills" (none until the table exists on this server)
+  const [ov] = useLive(["office_regulars"], async () => {
+    if (!couple || !regularsReady) return new Map();
+    const { data, error: e } = await supabase.from("office_regulars").select("name_key,regular").eq("couple_id", couple.id);
+    if (e) return new Map();
+    return new Map(data.map((r) => [r.name_key, r.regular]));
+  }, [regularsReady]);
+  const overrides = ov || new Map();
+
+  // arriving from an import (or a link) with ?d=YYYY-MM-DD: that month, with that day open
   useEffect(() => {
     const k = new URLSearchParams(window.location.search).get("d");
-    if (k && /^\d{4}-\d{2}-\d{2}$/.test(k)) { setMonth(k.slice(0, 7)); setSel(k); }
+    if (k && /^\d{4}-\d{2}-\d{2}$/.test(k)) { setMonth(k.slice(0, 7)); setSheet({ t: "day", k }); history.replaceState(null, "", window.location.pathname); } // once: a reload doesn't open it again
   }, []);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(null), 6000); return () => clearTimeout(t); }, [armed]);
 
+  const nowM = today.slice(0, 7), isNow = month === nowM, prevM = format(addMonths(fromKey(month + "-01"), -1), "yyyy-MM");
   const view = useMemo(() => {
     const rows = d.rows.filter((x) => x.spent_on.startsWith(month));
-    const days = officeDays(rows);
-    const big = [...rows].sort((a, b) => Number(b.amount) - Number(a.amount))[0];
-    return { rows, days, total: sumOf(rows), big, todayTotal: sumOf(d.rows.filter((x) => x.spent_on === today)) };
-  }, [d, month, today]);
-  const fallback = view.days.find((g) => g.d <= today)?.d ?? view.days[0]?.d ?? null;
-  const open = sel === undefined ? fallback : view.days.some((g) => g.d === sel) ? sel : sel === null ? null : fallback;
-  const openDay = view.days.find((g) => g.d === open) || null;
-  const nowM = today.slice(0, 7), isNow = month === nowM;
-
-  // the chosen bar stays in sight when the graph scrolls sideways (a month with many days)
-  useEffect(() => {
-    const box = barsRef.current; if (!box) return;
-    const on = box.querySelector(".of-bar.on");
-    if (on) { const l = on.offsetLeft - box.clientWidth / 2 + on.clientWidth / 2; box.scrollTo({ left: Math.max(0, l) }); }
-    else box.scrollTo({ left: box.scrollWidth });
-  }, [open, month]);
-
-  function step(n) { setMonth(format(addMonths(fromKey(month + "-01"), n), "yyyy-MM")); setSel(undefined); setMiscOpen(new Set()); }
-  function pick(k, fromBar) {
-    const next = !fromBar && open === k ? null : k;
-    setSel(next);
-    if (!fromBar || !next) return;
-    // a bar opens its day below: bring the day into view only if it isn't already, just under the pinned graph
-    requestAnimationFrame(() => {
-      const row = document.querySelector(`[data-day="${k}"]`); if (!row) return;
-      const pinH = (pinRef.current?.getBoundingClientRect().height || 0) + 12, r = row.getBoundingClientRect();
-      const bottomBar = matchMedia("(max-width:899.98px)").matches ? 90 : 0;
-      if (r.top < pinH || r.top > innerHeight - bottomBar - 120) window.scrollTo({ top: scrollY + r.top - pinH, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    const all = itemsFor(d.rows, month, overrides), regs = regularsFor(d.rows, month, overrides), regKeys = new Set(regs.map((r) => r.key));
+    // one line per item on the slip (the same bill spelled with its month is one line); every Misc. is one line
+    const g = new Map();
+    rows.forEach((x) => {
+      const k = isMisc(x.item) ? "misc" : itemKey(x.item);
+      if (!g.has(k)) g.set(k, { key: k, name: isMisc(x.item) ? "Misc." : x.item.trim(), misc: isMisc(x.item), rows: [], amt: 0 });
+      const it = g.get(k); it.rows.push(x); it.amt += Number(x.amount);
     });
-  }
+    const lines = [...g.values()].map((l) => ({ ...l, reg: regKeys.has(l.key) })).sort((a, b) => b.amt - a.amt);
+    const total = sumOf(rows), upto = isNow ? prevM + "-" + today.slice(8) : prevM + "-31";
+    const prev = sumOf(d.rows.filter((x) => x.spent_on.startsWith(prevM) && x.spent_on <= upto));
+    const paidBy = new Map(); rows.forEach((x) => { const k = x.account_id || "none"; paidBy.set(k, (paidBy.get(k) || 0) + Number(x.amount)); });
+    return { rows, lines, all, regs, total, prev, change: total - prev, paidBy: [...paidBy].sort((a, b) => b[1] - a[1]),
+      days: officeDays(rows), regTotal: sumOf(rows.filter((x) => !isMisc(x.item) && regKeys.has(itemKey(x.item)))),
+      todayTotal: sumOf(d.rows.filter((x) => x.spent_on === today)), big: [...rows].sort((a, b) => Number(b.amount) - Number(a.amount)) };
+  }, [d, month, today, overrides]);
+
+  function step(n) { setMonth(format(addMonths(fromKey(month + "-01"), n), "yyyy-MM")); setSheet(null); }
   function exportCsv() {
     const csv = officeCsv(view.rows, (id) => accountOf(id)?.name || "");
     const a = document.createElement("a");
@@ -102,30 +101,44 @@ function Ledger({ d, today, loggers, error, refresh }) {
     const { error: e } = await supabase.from("office_imports").delete().eq("id", imp.id);
     if (e) toast("couldn't take it out — " + e.message); else toast(`taken back out — ${plural(imp.row_count)} gone, your own entries stay 💛`);
   }
+  // "↻ this comes every month" / "not a regular bill" / back to Duo's guess
+  async function mark(key, regular) {
+    const q = regular === null ? supabase.from("office_regulars").delete().eq("couple_id", couple.id).eq("name_key", key)
+      : supabase.from("office_regulars").upsert({ couple_id: couple.id, name_key: key, regular, set_by: me.id }, { onConflict: "couple_id,name_key" });
+    const { error: e } = await q;
+    if (e) toast("couldn't change that — " + e.message);
+    else toast(regular === null ? "back to Duo's guess 💛" : regular ? "↻ marked as a regular bill" : "marked as a one-off");
+  }
 
-  const maxDay = Math.max(1, ...view.days.map((g) => g.amt));
-  const chrono = [...view.days].reverse();
   const whose = !iLog && loggers.length === 1 ? loggers[0] : null;
   const imports = d.imports.filter((i) => d.rows.some((x) => x.import_id === i.id && x.spent_on.startsWith(month)) || i.user_id === me.id);
+  const when = isNow ? "This month" : "In " + monthName(month, today);
+  const delta = !view.rows.length && !view.prev ? null : view.change === 0 ? `the same as ${monthName(prevM, today)}${isNow ? " at this point" : ""}`
+    : `${fmt(Math.abs(view.change))} ${view.change < 0 ? "less" : "more"} than ${monthName(prevM, today)}${isNow ? " at this point" : ""}`;
+  const cards = [];
+  cards.push(<RegularCard key="reg" regs={view.regs} isNow={isNow} today={today} onOpen={(key) => setSheet({ t: "item", key })} />);
+  cards.push(<MonthsCard key="months" rows={d.rows} month={month} today={today} change={view.change} prevName={monthName(prevM, today)} isNow={isNow} onPick={(m) => { setMonth(m); setSheet(null); }} />);
+  if (view.days.length) cards.push(<DaysCard key="days" days={view.days} today={today} onOpen={(k) => setSheet({ t: "day", k })} />);
+  if (view.big.length) cards.push(<TopCard key="top" rows={view.big.slice(0, 5)} onOpen={(x) => setSheet({ t: "item", key: isMisc(x.item) ? "misc" : itemKey(x.item) })} />);
+  const openItem = sheet?.t === "item" ? (view.lines.find((l) => l.key === sheet.key) || null) : null;
+  const openInfo = sheet?.t === "item" ? view.all.find((x) => x.key === sheet.key) || null : null;
+  const edit = (x) => { setSheet(null); setEditing(x); };
 
   return (
-    <div className="of-page">
-      <h2 className="pane-title">Office 🏢</h2>
+    <div className="spx ofx of-page">
+      <h2 className="spx-title">Office 🏢</h2>
       <LoadError error={error} onRetry={refresh} what="the latest" />
-      {whose && <div className="of-whose">{nameOf(whose.id)}'s office money — you can see it all; only {nameOf(whose.id)} adds to it 💛</div>}
-
-      <div className="of-grid"><div className="of-left">
-      <section className="sp-card sp-say-card">
+      <section className="spx-say" aria-label="this month in a sentence">
         <p className="say sp-say">
-          <button type="button" className={"say-w" + (word ? " on" : "")} aria-expanded={word} aria-label={`${isNow ? "this month" : monthName(month, today)} — change the month`} onClick={() => setWord(!word)}>
-            {isNow ? "This month" : "In " + monthName(month, today)}</button>{" "}
+          <button type="button" className={"say-w" + (word ? " on" : "")} aria-expanded={word} aria-label={`${isNow ? "this month" : monthName(month, today)} — change the month`} onClick={() => setWord(!word)}>{when}</button>{" "}
           the office {view.rows.length
             ? <>cost <span className="say-g"><b className="num">{fmt(view.total)}</b></span> <span className="say-g">— {plural(view.rows.length)}.</span></>
             : isNow ? "has cost nothing yet." : "cost nothing."}
-          {view.rows.length > 0 && <small className="of-second">{isNow ? <>Today: <span className="say-g">{fmt(view.todayTotal)}.</span></> : <>Biggest: {view.big.item.trim()} — <span className="say-g">{fmt(view.big.amount)}.</span></>}</small>}
+          {view.rows.length > 0 && <><br /><span className="spx-s2">{isNow ? <>Today: <span className="say-g">{fmt(view.todayTotal)}.</span></> : <>Biggest: {view.big[0].item.trim()} — <span className="say-g">{fmt(view.big[0].amount)}.</span></>}</span></>}
         </p>
-        {word ? (
-          <div className="sp-area">
+        {delta && <div className="sp-delta">{delta}</div>}
+        {word && (
+          <div className="sp-area spx-pop">
             <div className="say-hint">which month?</div>
             <div className="sp-step">
               <button type="button" aria-label="the month before" onClick={() => step(-1)}>‹</button>
@@ -133,81 +146,255 @@ function Ledger({ d, today, loggers, error, refresh }) {
               <button type="button" aria-label="the month after" disabled={month >= nowM} onClick={() => step(1)}>›</button>
             </div>
           </div>
-        ) : <div className="say-hint">tap the underlined word to change the month</div>}
+        )}
+        {whose && <div className="of-whose">🏢 {nameOf(whose.id)}'s office money — you can see it all; only {nameOf(whose.id)} adds to it 💛</div>}
       </section>
 
-      {iLog && <QuickAdd rows={d.rows} today={today} onAdded={(k) => { setMonth(k.slice(0, 7)); setSel(k); }} />}
-      {view.days.length > 0 && (
-        <div className="of-pin" ref={pinRef}>
-          <section className="sp-card of-graph" aria-label="office money per day">
-            <div className="of-g-head"><h4>Day by day</h4>
-              <div className="sp-readout" aria-live="polite">{openDay ? <>{dayName(openDay.d)}{openDay.d === today ? " (today)" : ""} · <b>{fmt(openDay.amt)}</b> · {plural(openDay.rows.length)}</> : "tap a bar or a day to open it"}</div></div>
-            <div className={"of-bars" + (openDay ? " sel" : "")} ref={barsRef} role="group" aria-label="days with office items">
-              {chrono.map((g) => { const dt = fromKey(g.d), on = g.d === open; return (
-                <button type="button" key={g.d} className={"of-bar" + (on ? " on" : "") + (g.d === today ? " now" : "")} aria-pressed={on}
-                  aria-label={`${dayName(g.d)}: ${fmt(g.amt)}, ${plural(g.rows.length)}`} onClick={() => pick(g.d, true)}>
-                  <span className="v">{fmtShort(g.amt)}</span>
-                  <span className="track"><i style={{ height: Math.max(4, Math.round((g.amt / maxDay) * 100)) + "%" }} /></span>
-                  <span className="dl">{format(dt, "EEE")}<br />{dt.getDate()}</span>
-                </button>); })}
-            </div>
-          </section>
-        </div>
-      )}
+      {iLog && <QuickAdd rows={d.rows} today={today} onAdded={(k) => { setMonth(k.slice(0, 7)); }} />}
+
+      <div className="spx-grid">
+        <OfficeSlip key={month} view={view} month={month} today={today} loggers={loggers} isNow={isNow} prevName={monthName(prevM, today)}
+          onOpen={(key) => setSheet({ t: "item", key })} open={sheet?.t === "item" ? sheet.key : null} accountOf={accountOf} accounts={accounts} />
+        <Cards cards={cards} />
       </div>
-
-      <div className="of-right">
-      <section className="sp-card of-days" aria-label="days">
-        {!view.days.length ? (
-          <div className="dp-empty"><span className="leaf">🌿</span>nothing logged for the office {isNow ? "this month yet" : "in " + monthName(month, today)}
-            {iLog && <div className="of-links" style={{ marginTop: 6 }}>
-              <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent("duo-open-add", { detail: "office" }))}>add the first one</button>
-              <span aria-hidden="true">·</span><Link className="link-btn" href="/office/import">bring in a sheet</Link></div>}
-          </div>
-        ) : view.days.map((g) => { const on = g.d === open; return [
-          <button type="button" key={g.d} data-day={g.d} className={"of-day" + (on ? " open" : "")} aria-expanded={on} onClick={() => pick(g.d, false)}>
-            <span className="t"><span className="dn">{dayName(g.d)}{g.d === today && <i>today</i>}</span><b>{fmt(g.amt)}</b></span>
-            <span className="p">{plural(g.rows.length)} · {g.top.join(", ")}</span>
-          </button>,
-          on && (
-            <div className="of-panel" key={g.d + "-items"} role="region" aria-label={`${dayName(g.d)} items`}>
-              {g.real.map((x) => <Item key={x.id} x={x} mine={x.user_id === me.id} both={both} onEdit={setEditing} />)}
-              {g.misc.length === 1 && <Item x={g.misc[0]} mine={g.misc[0].user_id === me.id} both={both} onEdit={setEditing} />}
-              {g.misc.length > 1 && <>
-                <button type="button" className="of-it misc" aria-expanded={miscOpen.has(g.d)} onClick={() => setMiscOpen((s) => { const n = new Set(s); n.has(g.d) ? n.delete(g.d) : n.add(g.d); return n; })}>
-                  <span className="n">Misc. × {g.misc.length}<span className="x" aria-hidden="true">{miscOpen.has(g.d) ? "▾" : "▸"}</span></span><span className="a">{officeNum(sumOf(g.misc))}</span>
-                </button>
-                {miscOpen.has(g.d) && <div className="of-miscs">{g.misc.map((x) => <Item key={x.id} x={x} mine={x.user_id === me.id} both={both} onEdit={setEditing} />)}</div>}
-              </>}
-            </div>
-          ),
-        ]; })}
-      </section>
+      {!view.rows.length && iLog && (
+        <div className="of-links ofx-first">
+          <button type="button" className="link-btn" onClick={() => window.dispatchEvent(new CustomEvent("duo-open-add", { detail: "office" }))}>add the first one</button>
+          <span aria-hidden="true">·</span><Link className="link-btn" href="/office/import">bring in a sheet</Link></div>
+      )}
 
       <div className="of-foot">
+        <div className="of-links">
+          <button type="button" className="link-btn" disabled={!view.rows.length} onClick={exportCsv}>⬇ download {isNow ? "this month" : monthName(month, today)} as CSV</button>
+          {iLog && <><span aria-hidden="true">·</span><Link className="link-btn" href="/office/import">bring in a sheet</Link></>}
+        </div>
         {imports.map((i) => (
           <div className="of-import" key={i.id}>
             {plural(i.row_count)} from <b>{i.file_name}</b>{i.user_id !== me.id ? ` · added by ${nameOf(i.user_id)}` : ""} · {format(new Date(i.created_at), "d MMM")}
             {i.user_id === me.id && <> · <button type="button" className="link-btn" onClick={() => removeImport(i)}>{armed === i.id ? `tap again to take all ${i.row_count} out` : "remove this import"}</button></>}
           </div>
         ))}
-        <div className="of-links">
-          {iLog && <><Link className="link-btn" href="/office/import">bring in a sheet</Link><span aria-hidden="true">·</span></>}
-          <button type="button" className="link-btn" disabled={!view.rows.length} onClick={exportCsv}>download {isNow ? "this month" : monthName(month, today)} as CSV</button>
-        </div>
       </div>
-      </div></div>
 
+      <ItemSheet open={sheet?.t === "item"} onClose={() => setSheet(null)} line={openItem} info={openInfo} month={month} today={today} me={me} both={both}
+        canMark={iLog && regularsReady} onMark={mark} onEdit={edit} />
+      <DaySheet open={sheet?.t === "day"} onClose={() => setSheet(null)} k={sheet?.t === "day" ? sheet.k : null} rows={d.rows} today={today} me={me} both={both} onEdit={edit} />
       <OfficeEditSheet row={editing} rows={d.rows.filter((x) => x.user_id === me.id)} onClose={() => setEditing(null)} />
     </div>
   );
 }
 
+/** The office's till receipt for the month: one line per item (biggest first, ↻ on a regular bill, Misc. as one
+ *  line), the TOTAL, "vs last month", what the regular bills came to, and a stamp per card that paid. */
+function OfficeSlip({ view, month, today, loggers, isNow, prevName, onOpen, open, accountOf, accounts }) {
+  const mx = Math.max(1, ...view.lines.map((l) => l.amt));
+  // a busy month prints its 8 biggest lines; the rest unroll from one line
+  const [all, setAll] = useState(false), SHOW = 8, rest = view.lines.slice(SHOW);
+  const shown = all || view.lines.length <= SHOW + 1 ? view.lines : view.lines.slice(0, SHOW);
+  const cardsOnly = accounts.filter((a) => a.kind !== "cash");
+  const colorOf = (id) => { if (id === "none") return PAY_NONE; const a = accountOf(id); if (!a) return PAY_NONE; if (a.kind === "cash") return PAY_CASH; return PAY_COLORS[Math.min(PAY_COLORS.length - 1, Math.max(0, cardsOnly.findIndex((c) => c.id === id)))]; };
+  const names = loggers.map((u) => String(u.display_name || "").trim().split(/\s+/)[0]).join(" & ");
+  return (
+    <div className="slip-col">
+      <div className="slip-prn" aria-hidden="true" />
+      <div className="slip-wrap">
+        <div className="slip">
+          <div className="slip-hdr"><b>Office 🏢</b>{names ? names + " · " : ""}{format(fromKey(month + "-01"), "MMMM yyyy")}</div>
+          <div className="slip-dsh" />
+          {view.lines.length ? shown.map((l) => (
+            <button type="button" key={l.key} className={"slip-ln" + (open === l.key ? " on" : "")} onClick={() => onOpen(l.key)}
+              aria-label={`${l.misc ? `Misc. × ${l.rows.length}` : l.name}${l.reg ? ", a regular bill" : ""}: ${fmt(l.amt)} — see it`}>
+              <span className="t"><span className="nm">{l.misc ? `Misc. × ${l.rows.length}` : l.name}{l.reg && <span className="ofx-rg" aria-hidden="true"> ↻</span>}</span><span className="ld" /><span className="am">{officeNum(l.amt)}</span></span>
+              <span className="mb" style={{ marginLeft: 0 }}><i style={{ width: (l.amt / mx) * 100 + "%", background: l.reg ? "var(--ofx-reg)" : "var(--coral)" }} /></span>
+            </button>
+          )) : <div className="slip-none">nothing yet 🌿</div>}
+          {shown.length < view.lines.length && (
+            <button type="button" className="slip-more" onClick={() => setAll(true)} aria-label={`show ${rest.length} more items`}>
+              <span>＋ {rest.length} more</span><span className="ld" /><span className="am">{officeNum(rest.reduce((t, l) => t + l.amt, 0))}</span>
+            </button>
+          )}
+          <div className="slip-dsh" />
+          <div className="slip-tt"><span>TOTAL</span><span>{fmt(view.total)}</span></div>
+          {(view.rows.length > 0 || view.prev > 0) && <div className="slip-vs"><span>vs {prevName}{isNow ? " so far" : ""}</span><span>{view.change === 0 ? "same" : `${view.change > 0 ? "+" : "−"}${Math.round(Math.abs(view.change)).toLocaleString("en-PK")}`} {view.change <= 0 ? "🎉" : "💛"}</span></div>}
+          {view.regTotal > 0 && <div className="slip-vs"><span>↻ regular bills</span><span>{officeNum(view.regTotal)}</span></div>}
+          {view.total > 0 && <>
+            <div className="slip-dsh" />
+            <div className="slip-sec">PAID WITH</div>
+            <div className="slip-who">
+              {view.paidBy.map(([id, a], i) => (
+                <span key={id} className="stamp" style={{ "--fc": colorOf(id), "--r": i % 2 ? "7deg" : "-8deg" }}>
+                  <b>{Math.round((a / view.total) * 100)}%</b><small>{id === "none" ? "not tagged" : accountOf(id)?.name || "a card"}</small>
+                </span>
+              ))}
+            </div>
+          </>}
+          <div className="slip-thx">for the office 🏢</div>
+          <div className="slip-small">{plural(view.rows.length)} · printed {format(fromKey(today), "d MMM")}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Today's cards: a strip you swipe on a phone, two by two beside the slip on a laptop. */
+function Cards({ cards }) {
+  const ref = useRef();
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const f = () => { const w = el.firstElementChild?.getBoundingClientRect().width || 1; setI(Math.max(0, Math.min(cards.length - 1, Math.round(el.scrollLeft / (w + 12))))); };
+    el.addEventListener("scroll", f, { passive: true }); return () => el.removeEventListener("scroll", f);
+  }, [cards.length]);
+  return (
+    <div className="spx-cards-col">
+      <div className="td-strip spx-cards" ref={ref}>{cards}</div>
+      {cards.length > 1 && <div className="td-dots" aria-hidden="true">{cards.map((_, n) => <i key={n} className={n === i ? "on" : ""} />)}</div>}
+    </div>
+  );
+}
+
+const nth = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
+
+/** ↻ Regular bills: what's paid this month (✓) and what usually comes later (☐, with its usual day and last amount). */
+function RegularCard({ regs, isNow, today, onOpen }) {
+  const paid = regs.filter((r) => r.paid.length).length, left = regs.length - paid;
+  return (
+    <div className="td-card sk spx-card" id="regular">
+      <div className="td-lb"><span>↻ Regular bills</span></div>
+      {regs.length ? <>
+        <div className="td-big">{paid} of {regs.length} <span className="ofx-paid">paid</span></div>
+        <div className="td-sm">{!isNow ? "that month" : left ? `${left} still to come this month` : "all of them this month 🎉"}</div>
+        <div className="ofx-chks">
+          {regs.slice(0, 5).map((r) => r.paid.length ? (
+            <button type="button" key={r.key} className="ofx-chk" onClick={() => onOpen(r.key)} aria-label={`${r.name}: paid, ${fmt(r.amt)}`}>
+              <span className="bx y" aria-hidden="true">✓</span><span className="tx">{r.name} <small>· {format(fromKey(r.paid.map((x) => x.spent_on).sort()[0]), "d MMM")}</small></span><span className="am">{officeNum(r.amt)}</span>
+            </button>
+          ) : (
+            <button type="button" key={r.key} className="ofx-chk no" onClick={() => onOpen(r.key)} aria-label={`${r.name}: not yet${r.usual ? `, usually around the ${nth(r.usual)}` : ""}`}>
+              <span className="bx" aria-hidden="true" /><span className="tx">{r.name} <small>· {isNow ? `usually ~${r.usual ? nth(r.usual) : "?"}` : "not that month"}</small></span><span className="am">~{officeNum(r.last)}</span>
+            </button>
+          ))}
+          {regs.length > 5 && <div className="td-sm">＋ {regs.length - 5} more</div>}
+        </div>
+      </> : <>
+        <div className="td-big ofx-none">none yet</div>
+        <div className="ofx-explain">Duo spots a regular bill once the same item comes in 2 of 3 months. Or tap an item on the slip and mark it <b>↻ every month</b>.</div>
+      </>}
+    </div>
+  );
+}
+
+/** The last 6 months: the big number is the change against last month (up to the same day while it's running);
+ *  tap a bar to go to that month. */
+function MonthsCard({ rows, month, today, change, prevName, isNow, onPick }) {
+  const ms = Array.from({ length: 6 }, (_, i) => format(addMonths(fromKey(month + "-01"), i - 5), "yyyy-MM")).map((m) => ({ m, amt: sumOf(rows.filter((x) => x.spent_on.startsWith(m))) }));
+  const max = Math.max(1, ...ms.map((x) => x.amt)), nowM = today.slice(0, 7);
+  return (
+    <div className="td-card q spx-card" id="months">
+      <div className="td-lb"><span>📈 Last 6 months</span></div>
+      <div className="td-big">{change === 0 ? "the same" : <Roll text={`${change > 0 ? "+" : "−"} ${fmt(Math.abs(change))}`} />}</div>
+      <div className="td-sm">vs {prevName}{isNow ? ", so far" : ""} {change <= 0 ? "🎉" : "💛"}</div>
+      <div className="spx-tb" role="group" aria-label="the office per month — tap one to go there">
+        {ms.map((x) => (
+          <button key={x.m} type="button" className={x.m === month ? "on" : ""} aria-pressed={x.m === month} disabled={x.m > nowM}
+            aria-label={`${format(fromKey(x.m + "-01"), "MMMM")}: ${fmt(x.amt)}`} onClick={() => onPick(x.m)}>
+            <u>{x.amt ? fmtShort(x.amt) : ""}</u><i style={{ height: Math.max(4, Math.round((x.amt / max) * 54)) + "px" }} /><span>{format(fromKey(x.m + "-01"), "MMM")}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Day by day — only the days that have items. Tap a bar for that day's items. */
+function DaysCard({ days, today, onOpen }) {
+  const chrono = [...days].reverse(), max = Math.max(1, ...days.map((g) => g.amt)), last = days[0];
+  return (
+    <div className="td-card m spx-card" id="days">
+      <div className="td-lb"><span>📅 Day by day</span><button type="button" className="go" onClick={() => onOpen(last.d)}>{format(fromKey(last.d), "d MMM")} →</button></div>
+      <div className="td-big">{days.length} {days.length === 1 ? "day" : "days"}</div>
+      <div className="td-sm">latest {dayName(last.d)}{last.d === today ? " (today)" : ""} · <b>{fmt(last.amt)}</b> · {plural(last.rows.length)}</div>
+      <div className="spx-tb ofx-days" role="group" aria-label="days with office items — tap one to see it">
+        {chrono.map((g) => (
+          <button key={g.d} type="button" className={"of-bar" + (g.d === last.d ? " on" : "")} aria-label={`${dayName(g.d)}: ${fmt(g.amt)}, ${plural(g.rows.length)}`} onClick={() => onOpen(g.d)}>
+            <u>{fmtShort(g.amt)}</u><i style={{ height: Math.max(4, Math.round((g.amt / max) * 54)) + "px" }} /><span>{fromKey(g.d).getDate()}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The five biggest single items of the month. */
+function TopCard({ rows, onOpen }) {
+  return (
+    <div className="td-card sg spx-card" id="biggest">
+      <div className="td-lb"><span>⭐ Biggest five</span></div>
+      <div className="spx-top">
+        {rows.map((x) => (
+          <button type="button" className="spx-br ofx-br" key={x.id} onClick={() => onOpen(x)}>
+            <span className="tx"><b>{x.item.trim()}</b> <small>· {format(fromKey(x.spent_on), "EEE d MMM")}</small></span><span className="am">{fmt(x.amount)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One item (all its rows this month), with whether it's a regular bill — Duo's guess or your correction — and,
+ *  for whoever logs office, the buttons to correct it. Your own rows open the edit sheet. */
+function ItemSheet({ open, onClose, line, info, month, today, me, both, canMark, onMark, onEdit }) {
+  const name = line ? (line.misc ? `Misc. × ${line.rows.length}` : line.name) : info?.name || "";
+  const rows = line ? [...line.rows].sort((a, b) => b.spent_on.localeCompare(a.spent_on) || Number(b.amount) - Number(a.amount)) : [];
+  const mName = format(fromKey(month + "-01"), "MMMM"), misc = line?.misc;
+  let note = null;
+  if (info && !misc) {
+    const usual = info.usual ? `, usually around the ${nth(info.usual)}` : "";
+    note = info.set === true ? <><b>↻ A regular bill</b> — you marked it as coming every month{usual}.</>
+      : info.set === false ? <>You marked it as <b>not a regular bill</b>.</>
+      : info.auto ? <><b>↻ A regular bill</b> — Duo's guess: it came in {info.seen} of the last 3 months{usual}.</>
+      : <>A one-off — Duo hasn't seen it in 2 of the last 3 months.</>;
+  }
+  return (
+    <Sheet open={open} onClose={onClose} className="spx-sheet ofx-sheet">
+      {(line || info) && <>
+        <div className="c-title">{name}<small>{mName}</small></div>
+        <div className="spx-sh-big">{rows.length ? fmt(line.amt) : "not yet"}<small>{rows.length ? plural(rows.length) : info?.last ? `last time ${fmt(info.last)}` : ""}</small></div>
+        {note && <div className="spx-plan ofx-note">{note}</div>}
+        {canMark && info && !misc && (
+          <div className="ofx-marks">
+            {info.regular ? <button type="button" className="ghost-btn" onClick={() => onMark(info.key, false)}>not a regular bill</button>
+              : <button type="button" className="ghost-btn" onClick={() => onMark(info.key, true)}>↻ this comes every month</button>}
+            {info.set !== null && <button type="button" className="link-btn" onClick={() => onMark(info.key, null)}>back to Duo's guess</button>}
+          </div>
+        )}
+        <div className="spx-rows">{rows.map((x) => <Item key={x.id} x={x} mine={x.user_id === me.id} both={both} onEdit={onEdit} day />)}</div>
+        <button type="button" className="ghost-btn spx-done" onClick={onClose}>done</button>
+      </>}
+    </Sheet>
+  );
+}
+
+/** One day's items, biggest first (Misc. last). */
+function DaySheet({ open, onClose, k, rows, today, me, both, onEdit }) {
+  const day = k ? officeDays(rows.filter((x) => x.spent_on === k))[0] : null;
+  return (
+    <Sheet open={open} onClose={onClose} className="spx-sheet ofx-sheet">
+      {k && <>
+        <div className="c-title">{format(fromKey(k), "EEEE d MMMM")}<small>{k === today ? "today" : ""}</small></div>
+        <div className="spx-sh-big">{fmt(day?.amt || 0)}<small>{plural(day?.rows.length || 0)}</small></div>
+        <div className="spx-rows of-panel">{day ? day.rows.map((x) => <Item key={x.id} x={x} mine={x.user_id === me.id} both={both} onEdit={onEdit} />) : <div className="scrap-empty">nothing on this day 🌿</div>}</div>
+        <button type="button" className="ghost-btn spx-done" onClick={onClose}>done</button>
+      </>}
+    </Sheet>
+  );
+}
+
 /** one item: a name and a number. Yours open the edit sheet; your partner's are read-only. */
-function Item({ x, mine, both, onEdit }) {
-  const { letterOf, who } = useDuo();
+function Item({ x, mine, both, onEdit, day }) {
+  const { letterOf, who, accountOf } = useDuo();
   const body = <>
-    <span className="n">{both && <span className={"sp-who " + who(x.user_id)} aria-hidden="true">{letterOf(x.user_id)}</span>}{x.item.trim()}{x.note ? <small> · {x.note}</small> : null}</span>
+    <span className="n">{both && <span className={"sp-who " + who(x.user_id)} aria-hidden="true">{letterOf(x.user_id)}</span>}{day ? dayName(x.spent_on) : x.item.trim()}{x.note ? <small> · {x.note}</small> : null}{day && accountOf(x.account_id) ? <small> · {accountOf(x.account_id).name}</small> : null}</span>
     <span className="a">{officeNum(x.amount)}</span>
   </>;
   return mine ? <button type="button" className="of-it" onClick={() => onEdit(x)} aria-label={`${x.item.trim()}, ${officeNum(x.amount)} — change`}>{body}</button>

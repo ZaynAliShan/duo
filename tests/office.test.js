@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { deflateRawSync } from "node:zlib";
 import { unzip, readXlsx, readCsv, colIndex, xmlText } from "../lib/sheet.js";
-import { parseOfficeAmount, officeNum, pressOfficeKey, typedOffice, isMisc, officeDays, usualItems, itemIndex, suggestItems, sheetDate, dateOrderOf, findColumns, mapSheet, alreadyIn, officeCsv } from "../lib/office.js";
+import { parseOfficeAmount, officeNum, pressOfficeKey, typedOffice, isMisc, officeDays, usualItems, itemIndex, suggestItems, sheetDate, dateOrderOf, findColumns, mapSheet, alreadyIn, officeCsv, itemKey, itemsFor, regularsFor } from "../lib/office.js";
 
 /* ---- a tiny zip writer, so the tests build their own made-up .xlsx (never a real one) ---- */
 function crc32(buf) { let c, crc = ~0; for (const b of buf) { c = (crc ^ b) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return ~crc >>> 0; }
@@ -178,5 +178,50 @@ describe("office money and days", () => {
     expect(csv).toBe('Date,Item,Amount (PKR),Paid with,Note\n2026-11-14,Misc.,1.50,,"say ""hi"""\n2026-11-15,"Chairs, two",42500,Alfalah,\n');
     const back = mapSheet(readCsv(csv), TODAY);
     expect(back.items.map((x) => [x.item, x.amount, x.spent_on])).toEqual([["Misc.", 1.5, "2026-11-14"], ["Chairs, two", 42500, "2026-11-15"]]);
+  });
+});
+
+describe("↻ regular bills", () => {
+  const r = (item, spent_on, amount, extra = {}) => ({ item, spent_on, amount, created_at: spent_on + "T10:00:00Z", ...extra });
+  it("itemKey leaves out month names and years, so one bill matches itself across months", () => {
+    expect(itemKey("Maintence Charges December")).toBe("maintence charges");
+    expect(itemKey("maintence charges, Nov 2026")).toBe("maintence charges");
+    expect(itemKey("  PTCL   Flash Fiber ")).toBe("ptcl flash fiber");
+    expect(itemKey("Rent - Sept. '26")).toBe("rent");
+    expect(itemKey("December")).toBe("december"); // nothing but a month keeps itself
+    expect(itemKey("Decorations")).toBe("decorations"); // a word that starts like a month stays whole
+  });
+  const rows = [
+    r("Maintence Charges September", "2026-09-04", 22890), r("Maintence Charges October", "2026-10-05", 22890), r("Maintence Charges November", "2026-11-04", 23000),
+    r("Internet", "2026-10-12", 5930), r("Internet", "2026-11-14", 5930), r("Internet", "2026-12-04", 5930),
+    r("Courier", "2026-11-20", 2532),
+    r("Misc.", "2026-10-02", 300), r("Misc.", "2026-11-02", 400),
+    r("Printer toner", "2026-12-01", 6800),
+    r("Maintence Charges January", "2027-01-04", 22890), // after the month on show: ignored
+  ];
+  it("Duo's guess: the same item in 2 of the 3 months before; Misc. never", () => {
+    const regs = regularsFor(rows, "2026-12");
+    expect(regs.map((x) => x.key)).toEqual(["internet", "maintence charges"]); // paid first, then still to come
+    const maint = regs.find((x) => x.key === "maintence charges");
+    expect(maint.paid).toHaveLength(0);
+    expect(maint.last).toBe(23000);          // the latest earlier month
+    expect(maint.usual).toBe(4);             // the usual day (4, 5, 4)
+    expect(maint.name).toBe("Maintence Charges November"); // as last written up to December
+    expect(maint.seen).toBe(3);
+    const net = regs.find((x) => x.key === "internet");
+    expect(net.amt).toBe(5930); expect(net.paid).toHaveLength(1);
+    expect(regs.some((x) => x.key.startsWith("misc"))).toBe(false);
+  });
+  it("one month of history is not enough to guess", () => {
+    expect(regularsFor(rows, "2026-12").some((x) => x.key === "courier")).toBe(false);
+    expect(regularsFor(rows, "2026-11").map((x) => x.key)).toEqual(["maintence charges"]); // September and October; internet only in October
+  });
+  it("your corrections win: true makes it regular, false takes it out", () => {
+    const regs = regularsFor(rows, "2026-12", { courier: true, "maintence charges": false });
+    expect(regs.map((x) => x.key).sort()).toEqual(["courier", "internet"]);
+    const c = itemsFor(rows, "2026-12", new Map([["courier", true]])).find((x) => x.key === "courier");
+    expect(c.auto).toBe(false); expect(c.set).toBe(true); expect(c.regular).toBe(true); expect(c.usual).toBe(20);
+    const t = itemsFor(rows, "2026-12", {}).find((x) => x.key === "printer toner");
+    expect(t.regular).toBe(false); expect(t.usual).toBe(1); expect(t.last).toBe(6800); // only this month: its own day and amount
   });
 });

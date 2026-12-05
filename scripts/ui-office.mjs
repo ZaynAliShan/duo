@@ -34,6 +34,10 @@ const gotIt = async (page) => { if (await page.locator(".moved-note").count()) {
 const noSideScroll = async (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 const fmt = (n) => "Rs " + Math.round(n).toLocaleString("en-PK");
 const say = (page) => page.locator(".sp-say").first().innerText().then((t) => t.replace(/\s+/g, " ").trim());
+const dayLbl = (k) => new Date(k + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");
+const closeSheet = async (p) => { if (await p.locator(".sheet.show").count()) { await p.keyboard.press("Escape"); await p.waitForTimeout(400); } };
+async function openDay(p, k) { await closeSheet(p); await p.locator(`#days .of-bar[aria-label^="${dayLbl(k)}:"]`).click(); await p.waitForSelector(".sheet.show .of-panel"); await p.waitForTimeout(350); }
+async function openLine(p, text) { await closeSheet(p); await p.locator(".slip-ln", { hasText: text }).first().click(); await p.waitForSelector(".sheet.show.ofx-sheet"); await p.waitForTimeout(350); }
 
 // ---------- the seeded couple ----------
 const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
@@ -52,6 +56,7 @@ const usDate = (k) => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}/${k.slice(
 const D1 = addDays(today, -3), D2 = addDays(today, -1), FUT = addDays(today, 15);
 
 async function cleanup() {
+  await admin.from("office_regulars").delete().eq("couple_id", couple.id);
   await admin.from("office_imports").delete().eq("couple_id", couple.id);
   await admin.from("office_expenses").delete().eq("couple_id", couple.id);
   await admin.from("entries").delete().eq("couple_id", couple.id).like("note", "uioffice%");
@@ -99,7 +104,7 @@ await zp.waitForSelector(".moved-note");
 await gotIt(zp);
 await zp.locator(".tabbar .tab[data-pane='office']").click(); await zp.waitForURL("**/office"); await zp.waitForSelector(".of-page"); await calm(zp);
 check((await say(zp)).startsWith("This month the office has cost nothing yet."), "an empty month says so in the sentence");
-check(await zp.locator(".of-days .dp-empty").count() === 1 && await zp.locator(".of-pin").count() === 0, "no graph and a kind empty line until there is something");
+check(await zp.locator(".slip-none").count() === 1 && await zp.locator("#days").count() === 0 && await zp.locator(".ofx-first .link-btn", { hasText: "add the first one" }).count() === 1, "an empty month: the slip says nothing yet, no Day by day, and “add the first one”");
 
 console.log("the ＋ sheet's Office tab");
 await zp.click("#fab"); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(500);
@@ -121,7 +126,7 @@ check(zp.url().endsWith("/office") && await zp.locator(".sheet.show").count() ==
 const { data: r1 } = await admin.from("office_expenses").select("*").eq("couple_id", couple.id);
 check(r1.length === 1 && Number(r1[0].amount) === 450.5 && r1[0].spent_on === today && r1[0].user_id === zId, "it is stored as Rs 450.50 for today, in Zain's name");
 check((await say(zp)).startsWith(`This month the office cost ${fmt(450.5)} — 1 item.`), "the sentence adds it up");
-check(await zp.locator(".of-bar").count() === 1 && await zp.locator(".of-day.open").count() === 1, "one bar, and its day is open");
+check(await zp.locator("#days .of-bar").count() === 1 && (await zp.locator(".slip-ln").first().innerText()).includes("uioffice Printer paper"), "one day in Day by day, and the item is on the slip");
 
 console.log("bringing in a sheet");
 await zp.locator(".of-links a", { hasText: "bring in a sheet" }).click(); await zp.waitForURL("**/office/import"); await calm(zp);
@@ -152,7 +157,8 @@ await zp.locator(".sp-area .pick", { hasText: "today" }).click(); await zp.waitF
 await zp.locator(".sp-say .say-w").nth(1).click(); await zp.locator(".sp-area .pick", { hasText: "Cash" }).click(); await zp.waitForTimeout(200);
 s = await say(zp);
 check(s.startsWith("6 items from made-up-office-sheet.csv, Rs 14,684 in all.") && s.includes("Paid with 💵 Cash"), `with a day and a card: "${s.slice(0, 70)}…"`);
-await zp.locator(".of-bring .save-btn").click(); await zp.waitForURL(/\/office\?d=/); await zp.waitForSelector(".of-day"); await zp.waitForTimeout(600);
+await zp.locator(".of-bring .save-btn").click(); await zp.waitForURL(/\/office/); await zp.waitForSelector(".sheet.show .of-panel"); await zp.waitForTimeout(600);
+check(true, "after bringing it in, the day it landed on opens");
 const { data: imp } = await admin.from("office_imports").select("*").eq("couple_id", couple.id);
 const { data: r2 } = await admin.from("office_expenses").select("*").eq("couple_id", couple.id).not("import_id", "is", null);
 check(imp.length === 1 && imp[0].row_count === 6 && r2.length === 6, "one import of 6 rows, all in one go");
@@ -161,6 +167,7 @@ check(r2.filter((x) => x.spent_on === today).map((x) => x.item).sort().join("|")
 check(r2.some((x) => Number(x.amount) === 880.5 && x.item === "uioffice Paper, pens"), "paisa and commas inside an item survive");
 
 console.log("type to find, in the ＋ sheet");
+await closeSheet(zp);
 await zp.click("#fab"); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(400);
 await zp.locator(".sheet.show .keys button", { hasText: /^9$/ }).click(); await zp.locator(".sheet.show .save-btn").click(); await zp.waitForSelector(".sheet.show .find-box");
 check((await zp.locator(".sheet.show .find-lbl").innerText()).toLowerCase() === "recent" && await zp.locator(".sheet.show .find-i").count() === 3, "before typing: the 3 most recent items, under “recent”");
@@ -172,48 +179,81 @@ check((await zp.locator(".sheet.show .say").innerText()).replace(/\s+/g, " ").in
 await zp.screenshot({ path: `${OUT}/02b_type_to_find_390.png` });
 await zp.keyboard.press("Escape"); await zp.waitForTimeout(400);
 
-console.log("the page: graph, days, Misc.");
+console.log("the page: the slip, the cards, Misc.");
+await closeSheet(zp);
 const daysInMonth = [...new Set([today, D1, D2].filter((k) => k.startsWith(month)))];
-check(await zp.locator(".of-bar").count() === daysInMonth.length, `a bar for each day with items this month (${daysInMonth.length}), and none for empty days`);
-check(await zp.locator(".of-day.open").getAttribute("data-day") === today, "it lands on the newest day");
+check(await zp.locator("#days .of-bar").count() === daysInMonth.length, `Day by day has a bar for each day with items this month (${daysInMonth.length}), and none for empty days`);
+const slipText = (await zp.locator(".slip").innerText()).replace(/\s+/g, " ");
+const { data: mRows } = await admin.from("office_expenses").select("amount").eq("couple_id", couple.id).gte("spent_on", month + "-01");
+check(slipText.includes("TOTAL") && slipText.includes(fmt(mRows.reduce((t, x) => t + Number(x.amount), 0))), "the slip's TOTAL is the month's total");
+check(slipText.includes("PAID WITH") && await zp.locator(".slip .stamp").count() >= 1, "…and it stamps what paid");
+const lines = await zp.locator(".slip-ln .am").allTextContents(), nums = lines.map((t) => Number(t.replace(/[^\d.]/g, "")));
+check(nums.every((v, i) => i === 0 || v <= nums[i - 1]), "one line per item, biggest first");
+check(await zp.locator("#regular").count() === 1 && await zp.locator("#months .spx-tb button").count() === 6 && await zp.locator("#biggest .ofx-br").count() >= 1, "the cards: Regular bills, Last 6 months, Day by day, Biggest five");
+check(await zp.locator("#fab").count() === 1, "the ＋ is there on Office");
 if (D1.startsWith(month)) {
-  const i = await zp.locator(".of-bar").evaluateAll((bs, k) => bs.findIndex((b) => b.getAttribute("aria-label").startsWith(k)), new Date(D1 + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", ""));
-  await zp.locator(".of-bar").nth(Math.max(0, i)).click(); await zp.waitForTimeout(700);
-  check(await zp.locator(".of-day.open").getAttribute("data-day") === D1, "tapping a bar opens that day below");
-  check((await zp.locator(".of-graph .sp-readout").innerText()).includes(fmt(1253.75)) && (await zp.locator(".of-graph .sp-readout").innerText()).includes("3 items"), "…and the line above the graph reads its total and count");
-  const inView = await zp.evaluate(() => { const r = document.querySelector(".of-day.open").getBoundingClientRect(), p = document.querySelector(".of-pin").getBoundingClientRect(); return r.top >= p.bottom - 4 && r.top < innerHeight - 100; });
-  check(await zp.locator("#fab").count() === 1, "the ＋ is there on Office");
-  check(inView, "…and it is in view, just under the pinned graph");
-  const panel = (await zp.locator(".of-panel").innerText()).replace(/\s+/g, " ");
-  check(panel.includes("uioffice Desk lamp 1,250") && panel.includes("Misc. × 2") && panel.includes("3.75"), "items are a name and a number; the two Misc. rows fold into “Misc. × 2 — 3.75”");
-  await zp.locator(".of-panel .of-it.misc").click(); await zp.waitForTimeout(200);
-  check(await zp.locator(".of-miscs .of-it").count() === 2, "tapping it shows both");
-  await zp.screenshot({ path: `${OUT}/03_office_day_390.png`, fullPage: true });
-  await zp.locator(".of-day.open").click(); await zp.waitForTimeout(200);
-  check(await zp.locator(".of-day.open").count() === 0 && await zp.locator(".of-bar.on").count() === 0, "tapping the open day closes it, and its bar goes quiet");
+  check((await zp.locator(".slip-ln", { hasText: "Misc." }).innerText()).includes("Misc. × 2"), "the two Misc. rows are one line: “Misc. × 2”");
+  await openDay(zp, D1);
+  const panel = (await zp.locator(".sheet.show .of-panel").innerText()).replace(/\s+/g, " ");
+  check((await zp.locator(".sheet.show .spx-sh-big").innerText()).includes(fmt(1253.75)) && (await zp.locator(".sheet.show .spx-sh-big").innerText()).includes("3 items"), "tapping a day's bar opens that day: its total and count");
+  check(panel.includes("uioffice Desk lamp 1,250") && (panel.match(/Misc/g) || []).length === 2, "…a name and a number per item, each Misc. on its own line");
+  await zp.screenshot({ path: `${OUT}/03_office_day_390.png` });
+  await closeSheet(zp);
 }
+await zp.screenshot({ path: `${OUT}/03b_office_390.png`, fullPage: true });
+
+console.log("↻ regular bills: Duo's guess, your correction");
+await openLine(zp, "uioffice Door lock");
+check((await zp.locator(".sheet.show .ofx-note").innerText()).includes("A one-off"), "a new item is a one-off — Duo hasn't seen it in 2 of the last 3 months");
+await zp.locator(".sheet.show .ofx-marks .ghost-btn", { hasText: "comes every month" }).click(); await zp.waitForTimeout(1200);
+const { data: reg1 } = await admin.from("office_regulars").select("*").eq("couple_id", couple.id);
+check(reg1.length === 1 && reg1[0].name_key === "uioffice door lock" && reg1[0].regular === true && reg1[0].set_by === zId, "“↻ this comes every month” is kept, by its name");
+check((await zp.locator(".sheet.show .ofx-note").innerText()).includes("you marked it as coming every month"), "…and the sheet says you marked it");
+await closeSheet(zp);
+check((await zp.locator(".slip-ln", { hasText: "uioffice Door lock" }).innerText()).includes("↻") && (await zp.locator("#regular .td-big").innerText()).startsWith("1 of 1"), "the slip marks it ↻, and Regular bills reads 1 of 1 paid");
+await openLine(zp, "uioffice Door lock");
+await zp.locator(".sheet.show .ofx-marks .link-btn", { hasText: "back to Duo's guess" }).click(); await zp.waitForTimeout(1200);
+const { data: reg2 } = await admin.from("office_regulars").select("*").eq("couple_id", couple.id);
+check(!reg2.length && (await zp.locator(".sheet.show .ofx-note").innerText()).includes("A one-off"), "“back to Duo's guess” forgets the correction");
+await closeSheet(zp);
+// Duo's own guess: the same bill, its month in its name, in 2 of the 3 months before
+const m1 = addDays(month + "-01", -1).slice(0, 7), m2 = addDays(m1 + "-01", -1).slice(0, 7), mn = (m) => new Date(m + "-01T12:00:00Z").toLocaleString("en-GB", { month: "long", timeZone: "UTC" });
+await admin.from("office_expenses").insert([m2, m1].map((m) => ({ couple_id: couple.id, user_id: zId, item: `uioffice Rent ${mn(m)}`, amount: 30000, spent_on: m + "-03" })));
+await zp.reload(); await zp.waitForSelector("#regular"); await calm(zp); await zp.waitForTimeout(800);
+const regTxt = (await zp.locator("#regular").innerText()).replace(/\s+/g, " ");
+check(regTxt.includes("uioffice Rent") && regTxt.includes("usually ~3rd") && regTxt.includes("30,000"), "an item in 2 of the last 3 months — spelled with its month — is a regular bill still to come: “usually ~3rd · ~30,000”");
+await zp.locator("#regular .ofx-chk.no", { hasText: "uioffice Rent" }).scrollIntoViewIfNeeded(); await zp.waitForTimeout(400);
+await zp.locator("#regular .ofx-chk.no", { hasText: "uioffice Rent" }).click({ force: true }); await zp.waitForSelector(".sheet.show.ofx-sheet"); await zp.waitForTimeout(300);
+check((await zp.locator(".sheet.show .ofx-note").innerText()).includes("Duo's guess: it came in 2 of the last 3 months") && (await zp.locator(".sheet.show .spx-sh-big").innerText()).includes("not yet"), "its sheet says it's Duo's guess, and not yet this month");
+await zp.locator(".sheet.show .ofx-marks .ghost-btn", { hasText: "not a regular bill" }).click(); await zp.waitForTimeout(1200);
+check((await zp.locator("#regular").innerText()).includes("uioffice Rent") === false, "“not a regular bill” takes it off the list");
+await closeSheet(zp);
+await admin.from("office_regulars").delete().eq("couple_id", couple.id);
+await admin.from("office_expenses").delete().eq("couple_id", couple.id).like("item", "uioffice Rent %");
 
 console.log("editing, removing, moving");
-await zp.locator(`.of-day[data-day="${today}"]`).click(); await zp.waitForTimeout(300);
-await zp.locator(".of-panel .of-it", { hasText: "Door lock" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(400);
+await zp.reload(); await zp.waitForSelector(".slip-ln"); await calm(zp);
+await openDay(zp, today);
+await zp.locator(".sheet.show .of-panel .of-it", { hasText: "Door lock" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(400);
 check((await zp.locator(".sheet.show .c-title").innerText()).includes("Edit this office item"), "tapping your item opens it in the same sentence");
 await zp.locator(".sheet.show .say-w").first().click();
 for (let i = 0; i < 4; i++) await zp.locator(".sheet.show .keys button[aria-label='delete the last digit']").click();
 for (const k of ["3", "6", "0", "0"]) await zp.locator(".sheet.show .keys button", { hasText: new RegExp(`^${k}$`) }).click();
 await zp.locator(".sheet.show .save-btn").click(); await zp.waitForTimeout(800);
-check((await zp.locator(".of-panel").innerText()).includes("3,600"), "the change shows at once");
-await zp.locator(".of-panel .of-it", { hasText: "Printer paper" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(300);
+check((await zp.locator(".slip-ln", { hasText: "Door lock" }).innerText()).includes("3,600"), "the change shows at once, on the slip");
+await openDay(zp, today);
+await zp.locator(".sheet.show .of-panel .of-it", { hasText: "Printer paper" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(300);
 await zp.locator(".sheet.show .g-del", { hasText: "remove" }).click();
 check((await zp.locator(".sheet.show .g-del").first().innerText()).includes("tap again"), "removing takes two taps");
 await zp.locator(".sheet.show .g-del").first().click();
-const gone = await zp.waitForFunction(() => !document.querySelector(".of-days").innerText.includes("Printer paper"), null, { timeout: 5000 }).then(() => true, () => false);
+const gone = await zp.waitForFunction(() => !document.querySelector(".slip").innerText.includes("Printer paper"), null, { timeout: 5000 }).then(() => true, () => false);
 const { data: pp } = await admin.from("office_expenses").select("id").eq("couple_id", couple.id).eq("item", "uioffice Printer paper");
 check(gone && !pp.length, "…and then it's gone, from the page and the database");
 // Paper, pens → General → back to Office
 const paperDay = D2.startsWith(month) ? D2 : null;
 if (paperDay) {
-  await zp.locator(`.of-day[data-day="${paperDay}"]`).click(); await zp.waitForTimeout(300);
-  await zp.locator(".of-panel .of-it", { hasText: "Paper, pens" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(300);
+  await openDay(zp, paperDay);
+  await zp.locator(".sheet.show .of-panel .of-it", { hasText: "Paper, pens" }).click(); await zp.waitForSelector(".sheet.show .say"); await zp.waitForTimeout(300);
   await zp.locator(".sheet.show .g-del", { hasText: "move to General" }).click(); await zp.waitForSelector(".sheet.show .tiles .tile");
   check((await zp.locator(".sheet.show .c-title").innerText()).includes("Move to General"), "move to General: the same sentence asks for a category");
   await zp.locator(".sheet.show .tiles .tile").first().click(); await zp.waitForTimeout(200);
@@ -241,7 +281,7 @@ const mTot = monthRows.reduce((t, x) => t + Number(x.amount), 0), tRows = monthR
 const tile = await zp.locator(".office-tile").getAttribute("aria-label") + " " + (await zp.locator(".office-tile").innerText()).replace(/\s+/g, " ");
 check(tile.includes(fmt(mTot)) && tile.includes(`${tRows.length} item`), `Today's Office tile: ${fmt(mTot)} this month, ${tRows.length} items today`);
 await zp.screenshot({ path: `${OUT}/04_today_390.png` });
-await zp.goto(BASE + "/office"); await zp.waitForSelector(".of-day"); await calm(zp);
+await zp.goto(BASE + "/office"); await zp.waitForSelector(".slip-ln"); await calm(zp);
 const [dl] = await Promise.all([zp.waitForEvent("download"), zp.locator(".of-links button", { hasText: "download" }).click()]);
 const csv = readFileSync(await dl.path(), "utf8");
 check(dl.suggestedFilename() === `office-${month}.csv` && csv.startsWith("Date,Item,Amount (PKR),Paid with,Note") && csv.includes("uioffice Desk lamp,1250,Cash"), "download as CSV gives this month, with the card's name");
@@ -261,25 +301,21 @@ await admin.from("office_expenses").insert(Array.from({ length: 54 }, (_, i) => 
 console.log("phone sizes");
 for (const [w, h] of [[320, 568], [360, 740], [430, 932]]) {
   await zp.setViewportSize({ width: w, height: h });
-  await zp.goto(BASE + "/office?d=" + busyDay(17)); await zp.waitForSelector(".of-bar"); await calm(zp);
-  const g = await zp.evaluate(() => { const b = document.querySelector(".of-bars"); return { scrolls: b.scrollWidth > b.clientWidth + 1, minBar: Math.min(...[...document.querySelectorAll(".of-bar")].map((x) => x.getBoundingClientRect().width)) }; });
-  check(await noSideScroll(zp) && g.minBar >= 43, `${w}×${h}: Office fits; a busy month's bars stay ${Math.round(g.minBar)}px wide and slide sideways${g.scrolls ? "" : " (they all fit)"}`);
-  if (w === 320) await zp.screenshot({ path: `${OUT}/05_office_busy_320.png` });
+  await zp.goto(BASE + "/office?d=" + busyDay(17)); await zp.waitForSelector(".sheet.show .of-panel"); await calm(zp); await closeSheet(zp);
+  const bars = await zp.evaluate(() => { const c = document.querySelector("#days").getBoundingClientRect(); return [...document.querySelectorAll("#days .of-bar")].every((b) => { const r = b.getBoundingClientRect(); return r.left >= c.left - 1 && r.right <= c.right + 1; }); });
+  check(await noSideScroll(zp) && bars, `${w}×${h}: Office fits; a busy month's 18 days fit inside the Day by day card`);
   if (w === 360) {
-    // a long month: open a day with a few items, scroll well past the graph, and it is still at the top
-    const pinned = await zp.evaluate(async () => {
-      const pin = document.querySelector(".of-pin"), top0 = pin.getBoundingClientRect().top + scrollY;
-      scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 400));
-      const ok = scrollY > top0 + 150 && Math.abs(pin.getBoundingClientRect().top - 8) < 2; scrollTo(0, 0); return ok;
-    });
-    check(pinned, `${w}×${h}: the graph stays pinned while the days scroll under it`);
+    check(await zp.locator(".slip-ln").count() === 8 && (await zp.locator(".slip-more").innerText()).includes("＋ 46 more"), `${w}×${h}: a busy month prints its 8 biggest lines and “＋ 46 more”`);
+    await zp.locator(".slip-more").click(); await zp.waitForTimeout(200);
+    check(await zp.locator(".slip-ln").count() === 54 && await zp.locator(".slip-more").count() === 0, "…which unrolls the rest");
   }
+  if (w === 320) await zp.screenshot({ path: `${OUT}/05_office_busy_320.png`, fullPage: true });
   await zp.goto(BASE + "/office/import"); await zp.waitForSelector(".of-choose"); await zp.setInputFiles("input[type=file]", FIX); await zp.waitForSelector(".of-checks");
   check(await noSideScroll(zp), `${w}×${h}: bringing in a sheet fits`);
 }
 await zp.setViewportSize({ width: 390, height: 844 });
 await zp.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
-await zp.goto(BASE + "/office"); await zp.waitForSelector(".of-bar"); await calm(zp); await zp.evaluate(() => { document.documentElement.dataset.theme = "dark"; }); await zp.waitForTimeout(300);
+await zp.goto(BASE + "/office"); await zp.waitForSelector(".slip-ln"); await calm(zp); await zp.evaluate(() => { document.documentElement.dataset.theme = "dark"; }); await zp.waitForTimeout(300);
 await zp.screenshot({ path: `${OUT}/06_office_dark_390.png`, fullPage: true });
 await zp.evaluate(() => { document.documentElement.dataset.theme = "light"; });
 await z.close();
@@ -291,16 +327,23 @@ const hp = await hc.newPage(); watch(hp, "hamna");
 await login(hp, "b@duo.test"); await calm(hp);
 check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).slice(0, 4).join("|") === "Today|Spending|Budget|Office", "her sidebar: Money holds Spending, Budget and Office");
 check(await hp.locator(".office-tile").count() === 1, "her Today has the Office tile too");
-await hp.locator(".side .navitem", { hasText: "Office" }).click(); await hp.waitForSelector(".of-day"); await calm(hp);
+await hp.locator(".side .navitem", { hasText: "Office" }).click(); await hp.waitForSelector(".slip-ln"); await calm(hp);
 check((await hp.locator(".of-whose").innerText()).includes(`${zProf.display_name}'s office money`), "one line says whose page it is");
-await hp.locator(".of-day").first().click({ force: true }).catch(() => {}); if (!(await hp.locator(".of-panel").count())) await hp.locator(".of-day").first().click();
-check(await hp.locator(".of-panel .of-it.ro").count() > 0 && await hp.locator(".of-panel button.of-it:not(.misc)").count() === 0, "his items are read-only for her");
+await hp.locator("#days .of-bar").first().click(); await hp.waitForSelector(".sheet.show .of-panel"); await hp.waitForTimeout(300);
+check(await hp.locator(".sheet.show .of-panel .of-it.ro").count() > 0 && await hp.locator(".sheet.show .of-panel button.of-it").count() === 0, "his items are read-only for her");
+await hp.keyboard.press("Escape"); await hp.waitForTimeout(300);
+await hp.locator(".slip-ln").first().click(); await hp.waitForSelector(".sheet.show.ofx-sheet"); await hp.waitForTimeout(300);
+check(await hp.locator(".sheet.show .ofx-marks").count() === 0, "she sees whether it's a regular bill, but no buttons to change it");
+await hp.keyboard.press("Escape"); await hp.waitForTimeout(300);
 check(await hp.locator(".of-quick").count() === 0 && await hp.locator(".of-links a", { hasText: "bring in" }).count() === 0, "no quick-add and no “bring in a sheet” for her");
 await hp.locator("#addSide").click(); await hp.waitForSelector(".sheet.show .tabs-quiet");
 check((await hp.locator(".sheet.show .tabs-quiet button").allTextContents()).join("|") === "General|Moment", "her ＋ has no Office tab");
 await hp.keyboard.press("Escape");
 const { error: hIns } = await (await (async () => { const c = createClient(env.API_URL, env.ANON_KEY || env.PUBLISHABLE_KEY, { auth: { persistSession: false } }); const { data: link } = await admin.auth.admin.generateLink({ type: "magiclink", email: "b@duo.test" }); await c.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: "magiclink" }); return c; })()).from("office_expenses").insert({ couple_id: couple.id, user_id: hId, item: "uioffice forged", amount: 1, spent_on: today });
 check(!!hIns, "the server refuses her office row while her switch is off");
+const hClient = createClient(env.API_URL, env.ANON_KEY || env.PUBLISHABLE_KEY, { auth: { persistSession: false } }); { const { data: link } = await admin.auth.admin.generateLink({ type: "magiclink", email: "b@duo.test" }); await hClient.auth.verifyOtp({ token_hash: link.properties.hashed_token, type: "magiclink" }); }
+const { error: hReg } = await hClient.from("office_regulars").insert({ couple_id: couple.id, name_key: "uioffice forged", regular: true, set_by: hId });
+check(!!hReg, "…and her “regular bill” mark too");
 await hp.screenshot({ path: `${OUT}/07_office_hamna_1280.png`, fullPage: true });
 await hc.close();
 
@@ -324,17 +367,16 @@ await zl.locator(".of-quick .qi").fill("uioffice Toner"); await zl.locator(".of-
 const { data: toner } = await admin.from("office_expenses").select("*").eq("couple_id", couple.id).eq("item", "uioffice Toner");
 check(toner.length === 1 && Number(toner[0].amount) === 2450.75 && toner[0].spent_on === today, "typed with paisa and Enter: Rs 2,450.75 today");
 check(await zl.evaluate(() => document.activeElement?.classList.contains("qi")) && (await zl.locator(".of-quick .qi").inputValue()) === "", "the item box is empty and ready for the next one");
-check((await zl.locator(".of-panel").innerText()).includes("2,450.75"), "…and it is in today's list at once");
+check((await zl.locator(".slip").innerText()).includes("2,450.75"), "…and it is on the slip at once");
 const qh = await zl.evaluate(() => [...document.querySelectorAll(".of-quick .qi, .of-quick .qa, .of-quick select, .of-quick .qd, .of-quick .qadd")].map((e) => Math.round(e.getBoundingClientRect().height)));
 check(qh.length === 5 && qh.every((h) => h === qh[0]), `every control in the quick-add row is the same height (${qh.join(", ")}px)`);
-const cols = await zl.evaluate(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), m = box("main"), say = box(".sp-say-card"), g = box(".of-graph"), d = box(".of-days"), q = box(".of-quick");
-  const full = (r) => r.left < m.left + 60 && r.right > m.right - 60;
-  return { one: say.bottom <= q.top + 1 && q.bottom <= g.top + 1 && g.bottom <= d.top + 1, full: [say, g, d, q].every(full), oneLine: q.height < 60 }; });
-check(cols.one && cols.full, "on a laptop it is one column — sentence, quick-add, graph, days — stretched across the whole page");
-check(cols.oneLine, "the quick-add row is one line across the page");
+const lay = await zl.evaluate(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), say = box(".spx-say"), q = box(".of-quick"), slip = box(".slip"), reg = box("#regular"), mo = box("#months"), d = box("#days");
+  return { order: say.bottom <= q.top + 1 && q.bottom <= slip.top + 1, beside: reg.left > slip.right && Math.abs(reg.top - mo.top) < 2 && d.top > reg.bottom, oneLine: q.height < 60 }; });
+check(lay.order && lay.beside, "on a laptop: the sentence, the quick-add row, then the slip with the cards two by two beside it");
+check(lay.oneLine, "the quick-add row is one line across the page");
 await zl.screenshot({ path: `${OUT}/08_office_1280.png`, fullPage: true });
 // editing on a laptop opens with nothing expanded; the item word opens a list that says what it is
-await zl.locator(".of-panel .of-it", { hasText: "Toner" }).click(); await zl.waitForSelector(".sheet.show .say"); await zl.waitForTimeout(400);
+await openDay(zl, today); await zl.locator(".sheet.show .of-panel .of-it", { hasText: "Toner" }).click(); await zl.waitForSelector(".sheet.show .say"); await zl.waitForTimeout(400);
 check(await zl.locator(".sheet.show .find-box, .sheet.show .keys, .sheet.show .tiles").count() === 0 && (await zl.locator(".sheet.show .say-hint").innerText()).includes("tap an underlined word"), "editing on a laptop opens with nothing expanded");
 await zl.locator(".sheet.show .say-item .say-w").click(); await zl.waitForTimeout(200);
 check((await zl.locator(".sheet.show .find-field input").inputValue()) === "uioffice Toner" && await zl.evaluate(() => { const i = document.activeElement; return i?.closest(".find-field") != null && i.selectionStart === 0 && i.selectionEnd === i.value.length; }), "the item word opens its box holding the item, all selected, so typing replaces it");
@@ -347,7 +389,7 @@ check((await zl.locator(".sheet.show .find-lbl").innerText()).toLowerCase() === 
 await zl.keyboard.press("Escape"); await zl.waitForTimeout(300);
 // a long item wraps in the sentence: its underline sits under each line of text, and the comma stays beside the last word
 await zl.locator(".of-quick .qi").fill("uioffice Al Fateh, Wood, Blinds, Mansoor Panda, Small Items + Miscellaneous"); await zl.locator(".of-quick .qa").fill("96521"); await zl.keyboard.press("Enter"); await zl.waitForTimeout(900);
-await zl.locator(".of-panel .of-it", { hasText: "Al Fateh" }).click(); await zl.waitForSelector(".sheet.show .say-u"); await zl.waitForTimeout(400);
+await openDay(zl, today); await zl.locator(".sheet.show .of-panel .of-it", { hasText: "Al Fateh" }).click(); await zl.waitForSelector(".sheet.show .say-u"); await zl.waitForTimeout(400);
 const ul = await zl.evaluate(() => { const u = document.querySelector(".sheet.show .say-u"), w = u.closest(".say-w"), rects = [...u.getClientRects()], box = w.getBoundingClientRect();
   const r = document.createRange(); r.setStart(w.lastChild, 0); r.setEnd(w.lastChild, 1); const comma = r.getBoundingClientRect(), last = rects[rects.length - 1];
   return { lines: rects.length, widest: Math.max(...rects.map((x) => x.width)), box: box.width, commaGap: Math.round(comma.left - last.right), sameLine: Math.abs(comma.bottom - last.bottom) < 6 }; });
@@ -356,8 +398,7 @@ await zl.screenshot({ path: `${OUT}/10_edit_long_item_1280.png` });
 await zl.keyboard.press("Escape"); await zl.waitForTimeout(300);
 await zl.setViewportSize({ width: 1440, height: 900 }); await zl.waitForTimeout(300);
 await zl.screenshot({ path: `${OUT}/09_office_1440.png` });
-const pinStays = await zl.evaluate(async () => { const pin = document.querySelector(".of-pin"), top0 = pin.getBoundingClientRect().top + scrollY; scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 300)); const ok = scrollY < top0 - 8 || Math.abs(pin.getBoundingClientRect().top - 8) < 2; scrollTo(0, 0); return ok; });
-check(pinStays, "on a laptop too, the graph stays pinned while the days scroll");
+check(await noSideScroll(zl), "1440 wide: nothing scrolls sideways");
 await zc.close();
 
 await finish();

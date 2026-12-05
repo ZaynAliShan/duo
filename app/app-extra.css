@@ -1094,9 +1094,10 @@ body:has(.spx){background-color:var(--table);background-image:radial-gradient(rg
 .spx-tag em{font-style:normal;font-family:var(--hand);font-weight:400;font-size:15px;color:var(--you-text);white-space:nowrap;}
 /* the slip on the left, the cards beside it (laptop); one under the other (phone) */
 .spx-grid{margin-top:16px;}
-@media (min-width:900px){.spx-grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:30px;align-items:start;margin-top:20px;}}
+/* the slip beside the cards only where two cards fit next to it; narrower laptops and iPads put the cards under it */
+@media (min-width:1280px){.spx-grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:30px;align-items:start;margin-top:20px;}}
 .slip-col{max-width:340px;margin:0 auto;}
-@media (min-width:900px){.slip-col{margin:0;}}
+@media (min-width:1280px){.slip-col{margin:0;}}
 .slip-prn{position:relative;z-index:2;height:30px;border-radius:14px 14px 8px 8px;background:linear-gradient(#5B4434,#3E2E22);box-shadow:0 6px 14px rgba(40,26,16,.25);}
 .slip-prn::before{content:"";position:absolute;left:14px;right:14px;bottom:7px;height:5px;border-radius:3px;background:#1F1610;}
 .slip-prn::after{content:"";position:absolute;right:14px;top:6px;width:6px;height:6px;border-radius:50%;background:#9EE08F;box-shadow:0 0 6px #9EE08F;}
@@ -1132,7 +1133,8 @@ body:has(.spx){background-color:var(--table);background-image:radial-gradient(rg
 .slip-small{text-align:center;font-size:10.5px;opacity:.7;margin-top:4px;}
 /* Today's cards: a strip on a phone, two by two beside the slip on a laptop */
 .spx-cards-col{margin-top:16px;}
-@media (min-width:900px){.spx-cards-col{margin-top:0;padding-top:30px;} .spx .td-strip{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (min-width:900px){.spx .td-strip{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (min-width:1280px){.spx-cards-col{margin-top:0;padding-top:30px;}}
 .td-card.sg{background:color-mix(in srgb,var(--sage) 26%,var(--card));}
 .spx-card .td-wk{height:84px;margin-top:auto;padding-top:10px;}
 .spx-wk.tight{gap:2px;}
@@ -1165,3 +1167,40 @@ body:has(.spx){background-color:var(--table);background-image:radial-gradient(rg
 .spx-rows{margin-top:4px;}
 .spx-done{margin-top:12px;}
 @media (prefers-reduced-motion: reduce){.slip,.slip-ln .mb i{animation:none;}}
+
+/* ───── Office: the slip and the cards (Zain's pick, 6 Dec — duo-office-reskin.html, option 1) ───── */
+:root{--ofx-reg:#5E9C8A;}
+.td-card.sk{background:color-mix(in srgb,var(--sky) 34%,var(--card));}
+.ofx .of-whose{display:inline-block;margin:12px 0 0;font-family:var(--round);font-size:12.5px;font-weight:800;color:var(--ink-soft);background:color-mix(in srgb,var(--sky) 35%,var(--card));border-radius:14px;padding:8px 12px;}
+.ofx .of-quick{margin:16px 0 0;}
+.ofx-rg{color:var(--ofx-reg);font-family:var(--round);font-weight:900;font-size:11px;}
+.ofx-paid{font-size:15px;font-weight:800;color:var(--ink-soft);}
+.ofx-chks{margin-top:8px;}
+.ofx-chk{display:flex;align-items:center;gap:8px;width:100%;border:none;background:none;padding:4px 0;font:inherit;color:inherit;text-align:left;font-size:12.5px;font-weight:700;cursor:pointer;min-height:28px;}
+.ofx-chk + .ofx-chk{border-top:1px dashed var(--line);}
+.ofx-chk .bx{width:18px;height:18px;border-radius:6px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:900;border:1.5px dashed color-mix(in srgb,var(--ink) 35%,transparent);}
+.ofx-chk .bx.y{background:var(--ofx-reg);border:none;color:#fff;}
+.ofx-chk .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ofx-chk .tx small{color:var(--ink-soft);font-weight:700;}
+.ofx-chk .am{font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ofx-chk.no .am{font-weight:700;color:var(--ink-soft);}
+.ofx-none{color:var(--ink-soft);}
+.ofx-explain{font-size:12.5px;font-weight:700;color:var(--ink-soft);line-height:1.45;margin-top:6px;}
+.ofx-explain b{color:var(--ink);}
+.ofx-br{width:100%;border:none;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
+.ofx-days{gap:8px;}
+.ofx-days button{max-width:44px;}
+.ofx-marks{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 6px;}
+.ofx-marks .ghost-btn{width:auto;margin:0;padding:9px 16px;}
+.ofx-sheet .of-it .n{font-weight:700;}
+.ofx-first{margin-top:12px;}
+.ofx .of-foot{margin-top:20px;}
+.ofx .of-foot .of-links{margin-bottom:6px;}
+.spx-tb button:disabled{opacity:.35;cursor:default;}
+/* a long card name ("Office Account") wraps inside its stamp instead of running out of it */
+.slip .stamp small{white-space:normal;max-width:56px;text-align:center;line-height:1.1;overflow-wrap:anywhere;}
+/* a busy month: "＋ 22 more · 31,400" unrolls the rest of the slip */
+.slip-more{display:flex;align-items:baseline;gap:4px;width:100%;border:none;background:none;padding:8px 0 2px;margin-top:4px;font:inherit;color:inherit;cursor:pointer;opacity:.75;}
+.slip-more:hover{opacity:1;}
+.slip-more .ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
+.slip-more .am{font-weight:800;font-variant-numeric:tabular-nums;}
