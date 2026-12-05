@@ -45,12 +45,12 @@ ok((await H.textContent(".qotd")).includes("the biryani") && (await Z.textConten
 console.log("hearts + ping");
 await Z.goto(BASE + "/feed"); await Z.waitForLoadState("networkidle"); await Z.waitForTimeout(800);
 // state-independent: whatever the current state, one tap must flip it and the count must follow
-const post = Z.locator(".igpost >> nth=0");
-const wasLoved = (await post.locator(".heart").textContent()).includes("💛");
-const likesBefore = await post.locator(".ig-likes").textContent();
+const post = Z.locator(".igpost:not(.st-post) >> nth=0");
+const wasLoved = (await post.locator(".heart").getAttribute("aria-pressed")) === "true";
+const likesBefore = await post.locator(".fp-lb").textContent();
 await post.locator(".heart").click(); await Z.waitForTimeout(1200);
-const isLoved = (await post.locator(".heart").textContent()).includes("💛");
-const likesAfter = await post.locator(".ig-likes").textContent();
+const isLoved = (await post.locator(".heart").getAttribute("aria-pressed")) === "true";
+const likesAfter = await post.locator(".fp-lb").textContent();
 ok(isLoved === !wasLoved && likesAfter !== likesBefore, `heart toggled + count moved ("${likesBefore}" → "${likesAfter}")`);
 await Z.goto(BASE + "/today"); await Z.waitForLoadState("networkidle"); await Z.click(".ci-ping", { force: true }); await H.waitForTimeout(1500);
 ok((await H.textContent("body")).includes("thinking of you"), "Hamna gets the ping toast live");

@@ -1,72 +1,170 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { format } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
-import FeedPost from "@/components/FeedPost";
+import FeedPost, { StatementPost, Face } from "@/components/FeedPost";
+import StoryViewer from "@/components/StoryViewer";
 import EntryEditSheet from "@/components/EntryEditSheet";
+import Photo from "@/components/Photo";
 import { fetchFeed } from "@/lib/queries/feed";
 import { copy } from "@/lib/copy";
-import { fmt, relTime } from "@/lib/format";
+import { fromKey, todayKey } from "@/lib/format";
+import { hourIn, skyOf, GREETINGS } from "@/lib/sky";
+import { toPosts, byDay, storiesOf, storyQueue, todayCounts, keepSeen } from "@/lib/feed";
 
 const PAGE = 100;
+const SEEN_KEY = "duo-feed-seen-v1"; // the story moments this phone has watched — only for the rings, never synced
+const ICON = { morning: "🌤", day: "☀️", evening: "🌇", night: "🌙" };
 
+/** Our feed — A1 · classic golden hour, with a little sky (duo-feed-golden-sky.html).
+ *  A faint sky behind the top that follows the time of day (the same four parts as Today), story circles for today's
+ *  moments, then the posts by day. The sky is painted on the page behind everything (CSS: body:has(.fd)). */
 export default function FeedPage() {
-  const { supabase, couple } = useDuo();
+  const { supabase, couple, me, partner, tz } = useDuo();
   const [limit, setLimit] = useState(PAGE);
   const [data, refresh, error] = useLive(["entries", "hearts"], () => (couple ? fetchFeed(supabase, couple.id, { limit }) : { entries: [], heartsBy: {}, hasMore: false }), [limit]);
   const [editing, setEditing] = useState(null);
-  const seen = useRef(new Set()); const [fresh, setFresh] = useState(null);
+
+  // which part of the day it is, in the couple's timezone; "?sky=night" overrides it (as on Today)
+  const [tod, setTod] = useState(null);
+  useEffect(() => {
+    const forced = new URLSearchParams(window.location.search).get("sky");
+    const set = () => setTod(GREETINGS[forced] ? forced : skyOf(hourIn(tz)));
+    set(); const t = setInterval(set, 5 * 60 * 1000); return () => clearInterval(t);
+  }, [tz]);
+
+  // the first time the posts arrive they rise in, one after another; after that nothing replays
+  const [enter, setEnter] = useState(false);
+  const entered = useRef(false);
+  useEffect(() => {
+    if (!data || entered.current) return;
+    entered.current = true; setEnter(true);
+    const t = setTimeout(() => setEnter(false), 1400); return () => clearTimeout(t);
+  }, [data]);
+
+  // a new post: yours (you just added it) scrolls into view; theirs does too when you're near the top —
+  // further down you get a small "↑ Hamna just posted" instead of the page moving under you
+  const seenIds = useRef(new Set()); const [fresh, setFresh] = useState(null); const [pill, setPill] = useState(null);
   const grew = useRef(false);
   useEffect(() => {
     if (!data) return;
     const ids = data.entries.map((e) => e.id);
     // a "load more" adds many unseen ids at once — that's paging, not a fresh post; don't scroll
-    if (seen.current.size && !grew.current) { const n = ids.find((id) => !seen.current.has(id)); if (n) { setFresh(n); setTimeout(() => document.getElementById("e-" + n)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50); } }
-    grew.current = false;
-    ids.forEach((id) => seen.current.add(id));
-  }, [data]);
-  // what a statement added shows as ONE card, where its newest entry would be
-  const posts = useMemo(() => {
-    if (!data) return [];
-    const out = [], groups = {};
-    for (const e of data.entries) {
-      if (e.source !== "statement" || !e.statement_id) { out.push({ e }); continue; }
-      if (!groups[e.statement_id]) { groups[e.statement_id] = { group: true, id: "st-" + e.statement_id, entries: [] }; out.push(groups[e.statement_id]); }
-      groups[e.statement_id].entries.push(e);
+    if (seenIds.current.size && !grew.current) {
+      const n = data.entries.find((e) => !seenIds.current.has(e.id));
+      if (n) {
+        setFresh(n.id);
+        if (n.user_id !== me.id && window.scrollY > 400) setPill(n);
+        else setTimeout(() => document.getElementById("e-" + n.id)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+      }
     }
-    return out;
+    grew.current = false;
+    ids.forEach((id) => seenIds.current.add(id));
   }, [data]);
+  useEffect(() => {
+    if (!pill) return;
+    const onScroll = () => { if (window.scrollY < 200) setPill(null); };
+    addEventListener("scroll", onScroll, { passive: true }); return () => removeEventListener("scroll", onScroll);
+  }, [pill]);
+
+  // stories: today's moments, per person; which ones this phone has watched
+  const [seen, setSeen] = useState(() => new Set());
+  useEffect(() => { try { setSeen(new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"))); } catch {} }, []);
+  const markSeen = useCallback((id) => setSeen((s) => {
+    if (s.has(id)) return s;
+    const n = new Set(s); n.add(id);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(keepSeen([...n]))); } catch {}
+    return n;
+  }), []);
+  const [viewer, setViewer] = useState(null);
+
+  const today = todayKey(tz);
+  const posts = useMemo(() => (data ? toPosts(data.entries) : []), [data]);
+  const days = useMemo(() => byDay(posts, tz), [posts, tz, today]);
+  const stories = useMemo(() => (data ? storiesOf(data.entries, tz) : {}), [data, tz, today]);
+  const counts = useMemo(() => (data ? todayCounts(data.entries, tz) : null), [data, tz, today]);
+  const people = [me, partner].filter(Boolean);
+  const openStory = (uid) => {
+    const other = people.find((p) => p.id !== uid)?.id;
+    const q = storyQueue(stories, uid, other, seen);
+    if (q.list.length) setViewer(q);
+  };
+
   return (
-    <>
-      <h2 className="pane-title">Our feed 📸</h2>
-      <p className="pane-sub">Both of you, live — every rupee and every moment, newest first.</p>
+    <div className={"fd" + (enter ? " fd-enter" : "")} data-sky={tod || "day"}>
+      <h2 className="pane-title fd-title"><span className="fd-sun" aria-hidden="true" />our feed</h2>
       <LoadError error={error} onRetry={refresh} what="the feed" />
-      <div className="ig-wrap">
-        {!data ? null : !data.entries.length ? <div className="scrap-empty">{copy.feedEmpty}</div>
-          : posts.map((p) => p.group ? <StatementPost key={p.id} group={p} /> : <FeedPost key={p.e.id} entry={p.e} hearts={data.heartsBy[p.e.id] || []} fresh={p.e.id === fresh} onEdit={setEditing} />)}
-        {data?.hasMore && <button className="ghost-btn" style={{ width: "100%" }} onClick={() => { grew.current = true; setLimit((l) => l + PAGE); }}>show older entries ↓</button>}
-      </div>
+      {!data ? <Skeleton /> : (
+        <>
+          <div className="fd-top">
+            {people.map((p) => {
+              const list = stories[p.id] || [], unseen = list.filter((m) => !seen.has(m.id)).length, last = list[list.length - 1];
+              return (
+                <button key={p.id} className={"fd-story" + (unseen ? "" : " seen")} disabled={!list.length} onClick={() => openStory(p.id)}
+                  aria-label={list.length ? `${p.id === me.id ? "your" : p.display_name + "'s"} moments today` : `${p.id === me.id ? "you have" : p.display_name + " has"} no moments today`}>
+                  <Face uid={p.id} size={64} ring={!list.length ? "none" : unseen ? "story" : "seen"}>
+                    {last && (last.photo_path ? <Photo bucket="moments" path={last.photo_path} alt="" /> : <span className="fd-story-e">{last.moment_emoji || "✨"}</span>)}
+                  </Face>
+                  {unseen > 1 && <span className="fd-cn">{unseen}</span>}
+                  <span className="lbl">{p.id === me.id ? "you" : p.display_name}</span>
+                </button>
+              );
+            })}
+            <div className="fd-today">
+              <span className="d">{format(fromKey(today), "EEEE")}</span>
+              {counts.posts ? <>
+                <span className="t">{counts.posts} {counts.posts === 1 ? "post" : "posts"} today</span>
+                <span className="s">{[counts.moments && `${counts.moments} ${counts.moments === 1 ? "moment" : "moments"}`, counts.spends && `${counts.spends} ${counts.spends === 1 ? "spend" : "spends"}`].filter(Boolean).join(", ")} {ICON[tod || "day"]}</span>
+              </> : <>
+                <span className="t">a quiet day so far</span>
+                <span className="s">the ＋ is how it starts {ICON[tod || "day"]}</span>
+              </>}
+            </div>
+          </div>
+
+          {!data.entries.length ? <div className="scrap-empty">{copy.feedEmpty}</div> : days.map((d) => (
+            <section key={d.key} className="fd-day">
+              <h3 className="fd-dh"><b>{d.label}</b><small>{d.date}</small></h3>
+              {d.posts.map((p) => p.group ? <StatementPost key={p.id} group={p} />
+                : <FeedPost key={p.e.id} entry={p.e} hearts={data.heartsBy[p.e.id] || []} fresh={p.e.id === fresh} onEdit={setEditing} />)}
+            </section>
+          ))}
+
+          {!!data.entries.length && (
+            <div className="fd-caught">
+              <div className="sun" aria-hidden="true">{tod === "night" ? "🌙" : "☀️"}</div>
+              {data.hasMore ? <>
+                <b>You're all caught up</b><small>that's the latest {data.entries.length}</small>
+                <button className="fd-older" onClick={() => { grew.current = true; setLimit((l) => l + PAGE); }}>see older posts ↓</button>
+              </> : <>
+                <b>That's everything 💛</b><small>since {format(new Date(data.entries[data.entries.length - 1].happened_at), "d MMMM yyyy")}</small>
+              </>}
+            </div>
+          )}
+        </>
+      )}
+      {pill && <button className="fd-pill" onClick={() => { const id = pill.id; setPill(null); document.getElementById("e-" + id)?.scrollIntoView({ block: "center", behavior: "smooth" }); }}>
+        ↑ {pill.user_id === partner?.id ? partner.display_name : "a new post"} just posted
+      </button>}
+      {viewer && <StoryViewer list={viewer.list} start={viewer.start} heartsBy={data?.heartsBy || {}} onSeen={markSeen} onClose={() => setViewer(null)} />}
       <EntryEditSheet entry={editing} onClose={() => setEditing(null)} />
-    </>
+    </div>
   );
 }
 
-/** "🧾 23 expenses from Zain's Office Account statement" — tap to see them. */
-function StatementPost({ group }) {
-  const { nameOf, accountOf, categories } = useDuo();
-  const [open, setOpen] = useState(false);
-  const first = group.entries[0], acct = accountOf(first.account_id);
-  const total = group.entries.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const cat = (id) => categories.find((c) => c.id === id);
+/** While the posts load: the same shapes, shimmering, so nothing jumps when they arrive. */
+function Skeleton() {
+  const post = (k) => (
+    <div className="fd-sk-post" key={k}>
+      <div className="fd-sk-h"><span className="sk round" /><span className="lines"><span className="sk" style={{ width: "46%" }} /><span className="sk" style={{ width: "30%" }} /></span></div>
+      <div className="sk fd-sk-media" />
+      <div className="lines" style={{ padding: "12px 0" }}><span className="sk" style={{ width: "70%" }} /><span className="sk" style={{ width: "40%" }} /></div>
+    </div>
+  );
   return (
-    <div className="ig-post st-post">
-      <button type="button" className="st-post-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="e" aria-hidden="true">🧾</span>
-        <span className="t">{group.entries.length} {group.entries.length === 1 ? "expense" : "expenses"} from {nameOf(first.user_id)}'s {acct?.name || "bank"} statement<small>{open ? "tap to fold" : "tap to see them"}</small></span>
-        <span className="a">{fmt(total)}</span>
-      </button>
-      {open && <div className="st-post-b">{group.entries.map((e) => (
-        <div key={e.id} className="st-post-r"><span>{cat(e.category_id)?.emoji || "🧾"} {e.note || cat(e.category_id)?.name || "expense"}<small>{relTime(e.happened_at)}</small></span><b>{fmt(e.amount)}</b></div>
-      ))}</div>}
+    <div aria-busy="true" aria-label="loading the feed">
+      <div className="fd-top"><span className="sk round" style={{ width: 70, height: 70 }} /><span className="sk round" style={{ width: 70, height: 70 }} /><span className="sk fd-today" /></div>
+      {[0, 1].map(post)}
     </div>
   );
 }
