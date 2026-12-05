@@ -58,7 +58,7 @@ ok((await H.textContent("body")).includes("thinking of you"), "Hamna gets the pi
 console.log("jar contribution");
 await H.goto(BASE + "/goals"); await H.waitForLoadState("networkidle"); await H.click("#hubJarsCard"); await H.waitForTimeout(500);
 await H.click(".contrib >> nth=0"); await H.waitForTimeout(500); await H.click(".sheet.show .chip >> nth=1"); await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
-ok((await H.textContent("body")).includes("Hamna added Rs 2,500"), "contribution shows with name");
+ok((await H.textContent("body")).includes("you added Rs 2,500"), "contribution shows, from her side (\"you added\")");
 
 console.log("notes + list");
 await Z.goto(BASE + "/notes"); await Z.waitForLoadState("networkidle"); await Z.click("text=stick a new note"); await Z.click(".pb-swatch >> nth=1"); await Z.waitForTimeout(900);
