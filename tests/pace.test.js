@@ -19,8 +19,15 @@ describe("paceLine is kind in every branch", () => {
     }
   });
   it("gives a weekly number when there's a date", () => {
-    expect(cases[3]).toMatch(/\/week/);
-    expect(cases[3]).toMatch(/December/);
+    expect(cases[3]).toBe("Rs 16,500/week makes 20 Dec 💛"); // 280,000 over 17 weeks
+  });
+  it("says 'on time' only when the jar is where an even pace would have it", () => {
+    const g = { saved: 150000, target: 300000, target_date: "2026-12-20", created_at: "2026-06-01T10:00:00Z" };
+    expect(paceLine(g, now)).toMatch(/keeps you on time/);
+    expect(paceLine({ ...g, saved: 20000 }, now)).toMatch(/makes 20 Dec/);
+  });
+  it("stays short — one line on a phone, and never repeats the card's 'to go'", () => {
+    for (const c of cases) { expect(c.length).toBeLessThanOrEqual(40); expect(c).not.toMatch(/to go/); }
   });
   it("handles a passed date softly", () => expect(cases[5]).toMatch(/no rush/));
   it("celebrates full", () => expect(cases[7]).toMatch(/🎉/));

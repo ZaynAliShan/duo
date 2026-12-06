@@ -1,53 +1,51 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, subDays } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
 import DateField from "@/components/DateField";
-import { buildModel, cycleInfo, nextOvulation, PHASES, CYC_FACTS, SYMPTOMS, diffDays, addDays } from "@/lib/cycle";
+import CycleWindow from "@/components/CycleWindow";
+import { buildModel, cycleInfo, nextOvulation, seasonView, PHASES, SEASONS, CYC_FACTS, SYMPTOMS, diffDays, addDays } from "@/lib/cycle";
 import { fromKey, keyOf, todayKey, hashDay } from "@/lib/format";
 import { fetchCycle, useCycleOwner } from "@/lib/queries/cycle";
 import { copy } from "@/lib/copy";
+import "./cycle.css";
 
 const CFMT = (d) => format(d, "MMM d");
+const ACC = { period: "var(--rose)", follicular: "var(--sage)", ovulation: "var(--butter-deep)", luteal: "var(--lilac)" };
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const inDays = (n) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
 
+/** "Our window, four seasons": the window shows her phase as a season; the season is the headline and the
+ *  real phase name sits right under it. His side gets a fridge note of care ideas he can tick (cycle_care);
+ *  her side shows what he did. Maths, logging, sharing and the sheets are unchanged. */
 export default function CyclePage() {
   const { supabase, couple, me, partner, tz, reload, toast } = useDuo();
   const router = useRouter();
   const today = todayKey(tz);
   const T = fromKey(today);
-  const [d, refresh, error] = useLive(["cycles", "cycle_logs", "profiles"], () => (couple ? fetchCycle(supabase, couple.id) : null));
+  const careSince = keyOf(subDays(T, 2));
+  const [d, refresh, error] = useLive(["cycles", "cycle_logs", "profiles", "cycle_care"], () => (couple ? fetchCycle(supabase, couple.id, { careSince }) : null), [careSince]);
   const own = useCycleOwner(d);
   const [logOpen, setLogOpen] = useState(false);
   const [firstArmed, setFirstArmed] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
-  const ringRef = useRef(), markerRef = useRef();
-  const m = useMemo(() => (own ? buildModel(own.rows) : null), [own]);
+  const [busyCare, setBusyCare] = useState(null);
+  const m = useMemo(() => (own?.rows.length ? buildModel(own.rows) : null), [own]);
   const info = m ? cycleInfo(T, m) : null;
-  const meta = info ? PHASES[info.phase] : null;
-
-  // the ring sweeps in clockwise; the marker rides the sweep to today
-  useEffect(() => {
-    if (!info || !m || !ringRef.current) return;
-    const L = m.avgLen, ovuD = L - 13;
-    const s1 = (info.pLen / L) * 100, s2 = ((ovuD - 1.5) / L) * 100, s3 = ((ovuD + 0.5) / L) * 100, angle = ((info.day - 0.5) / L) * 360;
-    const draw = (e) => { const p = (x) => x * e + "%";
-      ringRef.current.style.background = `conic-gradient(var(--rose) 0 ${p(s1)}, var(--sage) ${p(s1)} ${p(s2)}, var(--butter) ${p(s2)} ${p(s3)}, var(--lilac) ${p(s3)} ${p(100)}, var(--chip) 0)`;
-      markerRef.current.style.transform = `rotate(${angle * e}deg)`; };
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { draw(1); return; }
-    const t0 = performance.now(); let raf;
-    const sweep = (now) => { const t = Math.min(1, (now - t0) / 950); draw(1 - Math.pow(1 - t, 3)); if (t < 1) raf = requestAnimationFrame(sweep); };
-    raf = requestAnimationFrame(sweep); return () => cancelAnimationFrame(raf);
-  }, [info?.day, m?.avgLen]);
+  const v = m ? seasonView(T, m) : null;
 
   if (!d || !own) return <><h2 className="pane-title">Cycle 🌸</h2><LoadError error={error} onRetry={refresh} what="the cycle" /></>;
   const owner = own.owner, first = (owner?.display_name || "her").split(" ")[0];
-  const her = own.isMe ? "your" : `${first}'s`;
-  const daysToNext = m?.nextStart ? diffDays(T, m.nextStart) : null;
-  const todayLog = own.logs.find((l) => l.day === today);
-  const nOvu = m ? nextOvulation(T, m) : null;
+  const who = own.isMe ? "your" : `${first}'s`;
+  const herWord = own.isMe ? "your" : "her";
   const title = own.nobody ? "Cycle 🌸" : own.isMe ? "My cycle 🌸" : "Her cycle 🌸";
+  const todayLog = own.logs.find((l) => l.day === today);
+  const phase = v?.phase;
+  const meta = phase ? PHASES[phase] : null;
+  const sea = phase ? SEASONS[phase] : null;
+  const partnerName = partner?.display_name?.split(" ")[0] || "them";
 
   async function toggleShare() {
     const { error } = await supabase.from("profiles").update({ cycle_shared: !me.cycle_shared }).eq("id", me.id);
@@ -58,104 +56,207 @@ export default function CyclePage() {
     if (partner && !firstArmed) { setFirstArmed(true); return; }
     setFirstArmed(false); setLogOpen(true);
   }
+  const myCareToday = (did) => d.care.find((c) => c.from_user === me.id && c.day === today && c.care === did);
+  async function toggleCare(c) {
+    if (busyCare) return; setBusyCare(c.did);
+    const row = myCareToday(c.did);
+    const { error } = row ? await supabase.from("cycle_care").delete().eq("id", row.id)
+      : await supabase.from("cycle_care").insert({ couple_id: couple.id, from_user: me.id, day: today, emoji: c.e, care: c.did });
+    if (error) toast("couldn't save that — " + error.message); else refresh();
+    setBusyCare(null);
+  }
+
+  /* ── no logs yet: a quiet window and the first-log flow (unchanged) ── */
+  if (!own.rows.length) {
+    return (
+      <>
+        <h2 className="pane-title">{title}</h2>
+        <p className="pane-sub">{own.nobody ? "A gentle tracker for whoever this rhythm belongs to — seasons, logs and what's coming." : "Your seasons, gently tracked."}</p>
+        <LoadError error={error} onRetry={refresh} what="the latest" />
+        <div className="hcw"><div className="hcw-col">
+          <div className="hcw-card hcw-hero"><CycleWindow scene="quiet" />
+            <div className="hcw-today hcw-first">
+              <div className="hcw-big">a fresh start 🌱</div>
+              <p>{partner ? "Nothing logged yet. Whoever this rhythm belongs to logs the first period on THEIR phone — predictions start from the second cycle." : "Nothing logged yet — log the first period and Duo starts learning the rhythm."}</p>
+              {firstArmed && <p className="kind-msg">{copy.cycleFirstLog(me.display_name)}</p>}
+              <button className="hcw-log" onClick={firstLog}>{firstArmed ? "Yes — it's my cycle, log it 🌸" : "Log my period 🌸"}</button>
+              {firstArmed && <button className="ghost-btn" onClick={() => setFirstArmed(false)}>never mind</button>}
+              {partner && <p style={{ fontSize: 12 }}>sharing is off by default — the switch appears once you've logged something.</p>}
+            </div>
+          </div>
+        </div></div>
+        <p className="cyc-foot">🌱 estimates based on logged cycles — not medical advice, and not contraception.</p>
+        <CycleLogSheet open={logOpen} onClose={() => setLogOpen(false)} today={today} rows={own.rows} todayLog={todayLog} avgPeriod={5} />
+      </>
+    );
+  }
+
+  /* ── the window and today ── */
+  let over, big, next;
+  if (!v) {
+    over = "no recent period logged"; big = "paused for now 🌙"; next = "log the next period and the seasons start again 🌱";
+  } else if (v.scene === "late") {
+    over = `day ${v.day} of ~${v.L}`;
+    big = `${cap(who)} winter is ${v.late ? "late" : "due"} ⏳`;
+    next = v.late ? `period running ${v.late} ${v.late === 1 ? "day" : "days"} late — bodies improvise 🌱` : "period due today 🌹";
+  } else {
+    over = `day ${v.day} of ~${v.L} · ${meta.name.toLowerCase()} phase`;
+    big = `${cap(who)} ${sea.season} ${sea.e}`;
+    const n = v.next, ns = SEASONS[n.phase];
+    const what = n.phase === "luteal" ? <><b>{ns.season}</b> (luteal) starts tomorrow {ns.e}</> : <><b>{ns.season}</b> ({n.phase}) {inDays(n.in)} {ns.e}</>;
+    next = phase === "period" && info && !info.predicted ? <>flow day {v.day} 🌹 · {what}</> : what;
+  }
+  const hero = (
+    <div className="hcw-card hcw-hero">
+      <CycleWindow scene={v ? v.scene : "quiet"} />
+      <div className="hcw-today">
+        <div className="hcw-over">{over}</div>
+        <div className="hcw-big">{big}</div>
+        <div className="hcw-next">{next}</div>
+        {v && <Ribbon v={v} />}
+      </div>
+    </div>
+  );
+
+  /* ── her card (owner): log, what he did, sharing ── */
+  const fromHim = partner ? d.care.filter((c) => c.from_user === partner.id).slice(0, 2) : [];
+  const logCard = own.isMe && (
+    <div className="hcw-card">
+      <button className="hcw-log" onClick={() => setLogOpen(true)}>Log today 🌸</button>
+      <div className="hcw-logged">
+        {todayLog ? <>logged today 💛<div className="hcw-chips">
+          {todayLog.flow && <span>🌹 {todayLog.flow} flow</span>}
+          {todayLog.symptoms.map((s) => <span key={s}>{s}</span>)}
+          {todayLog.note && <span>📝 {todayLog.note}</span>}</div></> : "nothing logged today yet"}
+      </div>
+      {fromHim.map((c) => (
+        <div className="hcw-fromhim" key={c.id}><span className="e">{c.emoji}</span>
+          <span><b>{partnerName}</b> {c.care}<small>{whenText(c, today)}</small></span></div>
+      ))}
+      {partner && (
+        <button className="hcw-share" aria-pressed={!!me.cycle_shared} onClick={toggleShare}>
+          <span className="t">{me.cycle_shared ? `sharing with ${partnerName}` : "just for me"}
+            <small>{me.cycle_shared ? `${partnerName} sees your phases, dates, flow, symptoms and notes` : `turn on to let ${partnerName} see your phases, dates, flow, symptoms and notes`}</small></span>
+          <span className="hcw-toggle" />
+        </button>
+      )}
+    </div>
+  );
+
+  /* ── his fridge note (partner, while she shares) ── */
+  const lastTick = meta && meta.care.map((c) => myCareToday(c.did) && c).filter(Boolean)[0];
+  const fridge = !own.isMe && meta && (
+    <div className="hcw-fridge">
+      <h3>for {first}, {v.scene === "late" ? "this week" : `this ${sea.season}`} 🫶</h3>
+      <div className="hint">{d.careReady ? "tick one when you've done it — she'll see it" : "little ways to look after her"}</div>
+      {meta.care.map((c) => {
+        const on = !!myCareToday(c.did);
+        const inner = <><span className={"bx" + (c.did && d.careReady ? "" : " none")}>{c.did && d.careReady ? (on ? "✓" : "") : c.e}</span>
+          <span><span className="t">{c.did && d.careReady ? `${c.e} ` : ""}{c.t}</span><span className="d" style={{ display: "block" }}>{c.d}</span></span></>;
+        return c.did && d.careReady
+          ? <button key={c.t} className="hcw-job" aria-pressed={on} disabled={busyCare === c.did} onClick={() => toggleCare(c)}>{inner}</button>
+          : <div key={c.t} className="hcw-job">{inner}</div>;
+      })}
+      {lastTick && <div className="hcw-sent">💛 she sees: "{me.display_name?.split(" ")[0]} {lastTick.did}"</div>}
+    </div>
+  );
+
+  /* ── this season ── */
+  const seasonCard = meta ? (
+    <div className="hcw-card hcw-season" style={{ "--acc": ACC[phase] }}>
+      <div className="hcw-sec">{v.scene === "late" ? "still" : "right now"}</div>
+      <div className="ttl">{cap(herWord)} {sea.season} {sea.e}<small>the {meta.name.toLowerCase()} phase</small></div>
+      <div className="body">{meta.body}</div>
+      <div className="feel">💭 {meta.feel}</div>
+      <div className="tips">{meta.tips.map((t) => <div key={t}>{t}</div>)}</div>
+    </div>
+  ) : null;
+
+  /* ── coming up ── */
+  const daysToNext = diffDays(T, m.nextStart);
+  const nOvu = v ? nextOvulation(T, m) : null;
+  const fStart = nOvu && addDays(nOvu, -5), fEnd = nOvu && addDays(nOvu, 1);
+  const range = nOvu && (fStart.getMonth() === fEnd.getMonth() ? `${CFMT(fStart)} – ${format(fEnd, "d")}` : `${CFMT(fStart)} – ${CFMT(fEnd)}`);
+  const Row = ({ ic, k, sub, val, vs }) => <div className="r"><span className="ic">{ic}</span><span className="k">{k}<small>{sub}</small></span><span className="v">{val}<small>{vs}</small></span></div>;
+  const coming = (
+    <div className="hcw-card">
+      <div className="hcw-sec">coming up</div>
+      {v ? <div className="hcw-cu">
+        <Row ic="❄️" k="next winter" sub="period" val={daysToNext >= 0 ? CFMT(m.nextStart) : "any day"} vs={daysToNext >= 0 ? inDays(daysToNext) : `pencilled ${CFMT(m.nextStart)}`} />
+        {nOvu && <Row ic="🌼" k="fertile window" sub="the likeliest days" val={range} vs={diffDays(T, fStart) <= 0 ? "open now" : inDays(diffDays(T, fStart))} />}
+        {nOvu && <Row ic="☀️" k="midsummer" sub="ovulation" val={`~ ${CFMT(nOvu)}`} vs={inDays(diffDays(T, nOvu))} />}
+        <Row ic="🗓" k="the winter after" sub="period" val={CFMT(m.next2)} vs={inDays(diffDays(T, m.next2))} />
+      </div> : <p className="hcw-paused">the last logged cycle is a while back — predictions are paused until the next period is logged 🌱</p>}
+      <button className="hcw-cal" onClick={() => router.push("/cal/cycle")}>🗓 see it all on {who} cycle calendar <span>→</span></button>
+    </div>
+  );
+
+  /* ── lately ── */
+  const past = m.starts.slice(1).map((s, i) => ({ start: m.starts[i], len: diffDays(m.starts[i], s), p: m.periodLens[i] })).slice(-5);
+  const live = info && !info.predicted && v && v.scene !== "late" ? { start: m.starts[m.starts.length - 1], len: info.day, p: info.pLen } : v?.scene === "late" ? { start: m.starts[m.starts.length - 1], len: v.day, p: m.periodLens[m.periodLens.length - 1] } : null;
+  const lately = (
+    <div className="hcw-card">
+      <div className="hcw-sec">{own.isMe ? "my" : "her"} cycles, lately</div>
+      <div className="hcw-stats"><div><b>{m.avgLen}</b><span>days a cycle</span></div><div><b>{m.avgPeriod}</b><span>days a period</span></div><div><b>{m.count}</b><span>{m.count === 1 ? "cycle logged" : "cycles logged"}</span></div></div>
+      {past.map((c, i) => <div className="hcw-hrow" key={i}><span>{CFMT(c.start)}</span><SeasonBar len={c.len} p={c.p} i={i} /><span className="v">{c.len} days</span></div>)}
+      {live && <div className="hcw-hrow"><span>{CFMT(live.start)}</span><SeasonBar len={live.len} p={live.p} i={past.length} /><span className="v">day {live.len} 🌱</span></div>}
+      {own.isMe && <button className="hcw-fix" onClick={() => setHistOpen(true)}>✏️ fix or remove a logged period</button>}
+    </div>
+  );
+  const tea = <div className="hcw-tea"><div className="hcw-sec">🍵 a little tea-time fact</div><div className="t">{CYC_FACTS[hashDay(today) % CYC_FACTS.length]}</div></div>;
 
   return (
     <>
       <h2 className="pane-title">{title}</h2>
-      <p className="pane-sub">{own.nobody ? "A gentle tracker for whoever this rhythm belongs to — logs, phases, and what's coming." : own.isMe ? "Your rhythm, gently tracked — logs, phases, and what's coming." : `${first}'s rhythm, gently tracked — logs, phases, and what's coming.`}</p>
+      <p className="pane-sub">{cap(who)} seasons, gently tracked.</p>
       <LoadError error={error} onRetry={refresh} what="the latest" />
-
-      {!own.rows.length ? (
-        <div className="cyc-card cyc-hero">
-          <div style={{ fontSize: 46 }}>🌸</div>
-          <p className="pane-sub" style={{ marginTop: 8 }}>{partner ? `Nothing logged yet. Whoever this rhythm belongs to logs the first period on THEIR phone — predictions start from the second cycle.` : "Nothing logged yet — log the first period and Duo starts learning the rhythm."}</p>
-          {firstArmed && <p className="kind-msg">{copy.cycleFirstLog(me.display_name)}</p>}
-          <button className="cyc-log-btn" onClick={firstLog}>{firstArmed ? "Yes — it's my cycle, log it 🌸" : "Log my period 🌸"}</button>
-          {firstArmed && <button className="ghost-btn" onClick={() => setFirstArmed(false)}>never mind</button>}
-          {partner && <p className="cyc-foot">sharing is off by default — the switch appears once you've logged something.</p>}
-        </div>
-      ) : (
-        <div className="cyc-layout">
-          <div className="cyc-col">
-            <div className="cyc-card cyc-hero">
-              <div className="cyc-ring" ref={ringRef}>
-                <div className="cyc-marker" ref={markerRef} />
-                <div className="cyc-center">
-                  <span className="cd-day">Day {info?.day ?? "—"} of ~{m.avgLen}</span>
-                  <span className="cd-phase">{meta ? `${meta.name} ${meta.e}` : "—"}</span>
-                  <span className="cd-next">{info?.phase === "period" ? `flow day ${info.day} 🌹` : daysToNext == null ? "" : daysToNext >= 0 ? `period in ~${daysToNext} days` : "running a little late — bodies improvise 🌱"}</span>
-                </div>
-              </div>
-              <div className="cyc-ringkey">
-                <span><i style={{ background: "var(--rose)" }} />period</span><span><i style={{ background: "var(--sage)" }} />follicular</span>
-                <span><i style={{ background: "var(--butter)" }} />ovulation</span><span><i style={{ background: "var(--lilac)" }} />luteal</span>
-              </div>
-              {own.isMe && <button className="cyc-log-btn" onClick={() => setLogOpen(true)}>Log today 🌸</button>}
-              <div className="cyc-today-log">
-                {todayLog ? <>logged today 💛<div className="tl-chips">
-                  {todayLog.flow && <span className="tl-chip">🌹 {todayLog.flow} flow</span>}
-                  {todayLog.symptoms.map((s) => <span className="tl-chip" key={s}>{s}</span>)}
-                  {todayLog.note && <span className="tl-chip">📝 {todayLog.note}</span>}</div></> : "nothing logged today yet"}
-              </div>
-              {own.isMe && partner && (
-                <button className={"cyc-share" + (me.cycle_shared ? " on" : "")} aria-pressed={me.cycle_shared} onClick={toggleShare}>
-                  {me.cycle_shared ? `sharing with ${partner.display_name} ` : `just for me `}<span className="sw" />
-                </button>
-              )}
-              {own.isMe && me.cycle_shared && <p className="cyc-foot" style={{ marginTop: 6 }}>sharing shows {partner?.display_name || "them"} your phases, dates, flow, symptoms and notes.</p>}
-            </div>
-            {meta && !own.isMe && (
-              <div>
-                <div className="care-label">🫶 taking care of {first} — for {me.display_name}</div>
-                <div className="care-row">{meta.care.map((c) => <div className="care-card" key={c.t}><div className="cc-emoji">{c.e}</div><div className="cc-title">{c.t}</div><div className="cc-txt">{c.d}</div></div>)}</div>
-              </div>
-            )}
-          </div>
-
-          <div className="cyc-col">
-            {meta && (
-              <div className="phase-card" style={{ background: `linear-gradient(125deg, color-mix(in srgb, ${meta.arc} 24%, var(--card)), var(--card) 72%)` }}>
-                <div className="ph-label">right now</div>
-                <div className="ph-name">{meta.name} phase {meta.e}</div>
-                <div className="ph-body">{meta.body}</div>
-                <div className="ph-feel" style={{ borderColor: meta.arc }}>💭 {meta.feel}</div>
-                <div className="ph-tips">{meta.tips.map((t) => <div className="ph-tip" key={t}>{t}</div>)}</div>
-              </div>
-            )}
-            {!info && <div className="scrap-empty">the last logged cycle is a while back — predictions paused until the next period is logged 🌱</div>}
-            <div className="pred-row">
-              <Chip k="🌹 next period" v={daysToNext >= 0 ? <>{CFMT(m.nextStart)} <small>· in {daysToNext} days</small></> : <>any day now <small>· pencilled {CFMT(m.nextStart)}</small></>} />
-              {nOvu && <Chip k="✨ fertile window" v={`${CFMT(addDays(nOvu, -5))} – ${CFMT(addDays(nOvu, 1))}`} />}
-              {nOvu && <Chip k="✦ ovulation" v={`~ ${CFMT(nOvu)}`} />}
-              <Chip k="🗓 the one after" v={CFMT(m.next2)} />
-            </div>
-            <button className="cyc-cal-link" onClick={() => router.push("/cal/cycle")}>🗓 see it all on {her} cycle calendar <span>→</span></button>
-            <div className="cyc-card">
-              <h4 style={{ fontFamily: "var(--hand)", fontSize: 20, margin: "0 0 10px" }}>{own.isMe ? "My" : "Her"} cycles, lately 📈</h4>
-              <div className="cyc-stats-line">
-                <span className="cal-stat">🔄 cycle ≈ <b>{m.avgLen} days</b></span><span className="cal-stat">🌹 period ≈ <b>{m.avgPeriod} days</b></span><span className="cal-stat">📒 <b>{m.count}</b> {m.count === 1 ? "cycle" : "cycles"} logged</span>
-              </div>
-              <div className="cyc-hist">
-                {m.starts.slice(1).map((s, i) => { const len = diffDays(m.starts[i], s); return <Bar key={i} lbl={CFMT(m.starts[i])} w={Math.min(100, Math.round((len / 34) * 100))} val={`${len} days`} />; })}
-                {info && !info.predicted && <Bar lbl={CFMT(m.starts[m.starts.length - 1])} w={Math.min(100, Math.round((info.day / 34) * 100))} val={`day ${info.day} 🌱`} live />}
-              </div>
-              {own.isMe && <button className="link-btn" style={{ marginTop: 8 }} onClick={() => setHistOpen(true)}>✏️ fix or remove a logged period</button>}
-            </div>
-            <div className="cyc-fact"><div className="cf-label">💡 did you know</div><div className="cf-txt">{CYC_FACTS[hashDay(today) % CYC_FACTS.length]}</div></div>
-          </div>
-        </div>
-      )}
+      <div className="hcw">
+        <div className="hcw-col">{hero}{logCard}{fridge}</div>
+        <div className="hcw-col">{seasonCard}{coming}{lately}{tea}</div>
+      </div>
       <p className="cyc-foot">🌱 estimates based on logged cycles — not medical advice, and not contraception.</p>
       <CycleLogSheet open={logOpen} onClose={() => setLogOpen(false)} today={today} rows={own.rows} todayLog={todayLog} avgPeriod={m?.avgPeriod || 5} />
       <CycleHistorySheet open={histOpen} onClose={() => setHistOpen(false)} rows={own.rows} logs={own.logs} today={today} />
     </>
   );
 }
-const Chip = ({ k, v }) => <div className="pred-chip"><div className="pk">{k}</div><div className="pv">{v}</div></div>;
-function Bar({ lbl, w, val, live }) {
-  const [width, setW] = useState(0);
-  useEffect(() => { const id = requestAnimationFrame(() => requestAnimationFrame(() => setW(w))); return () => cancelAnimationFrame(id); }, [w]);
-  return <div className="ch-row"><span className="ch-lbl">{lbl}</span><div className="ch-track"><div className={"ch-fill" + (live ? " live" : "")} style={{ width: width + "%" }} /></div><span className="ch-val">{val}</span></div>;
+
+function whenText(c, today) {
+  const t = format(new Date(c.created_at), "h:mm a").toLowerCase();
+  const ago = diffDays(fromKey(c.day), fromKey(today));
+  return `${ago === 0 ? "today" : ago === 1 ? "yesterday" : format(fromKey(c.day), "EEEE")}, ${t}`;
+}
+
+/** The month as a ribbon: winter · spring · summer · autumn, days still to come softer, a "today" pin. */
+function Ribbon({ v }) {
+  const L = v.parts.reduce((s, [, n]) => s + n, 0);
+  const pct = v.pos * 100;
+  let acc = 0;
+  // keep the "today" tag inside the card at either end
+  const edge = pct < 12 ? { "--tx": "-14px", "--ax": "14px" } : pct > 88 ? { "--tx": "calc(-100% + 14px)", "--ax": "calc(100% - 14px)" } : {};
+  return (
+    <div className="hcw-rib" aria-label={`day ${v.day} of about ${v.L}`}>
+      <div className="hcw-bar">
+        {v.parts.map(([p, n]) => <span key={p} className="hcw-seg" style={{ flex: n, background: ACC[p] }} />)}
+        {pct < 100 && <div className="hcw-veil" style={{ left: `${pct}%` }} />}
+        <div className="hcw-pin" style={{ left: `${pct}%`, "--acc": ACC[v.phase] }}><span className="hcw-tag" style={edge}>{v.scene === "late" ? "late" : "today"}</span><span className="hcw-dot">♥</span></div>
+      </div>
+      <div className="hcw-lbls">
+        {v.parts.map(([p, n], i) => {
+          const mid = ((acc + n / 2) / L) * 100; acc += n;
+          const cls = (i === 0 ? "first" : i === v.parts.length - 1 ? "last" : "") + (p === v.phase && v.scene !== "late" ? " on" : "");
+          return <span key={p} className={cls} style={i === 0 || i === v.parts.length - 1 ? undefined : { left: `${mid}%` }}>{SEASONS[p].season}<small>{p === "ovulation" ? "ovul." : p}</small></span>;
+        })}
+      </div>
+    </div>
+  );
+}
+/** a past cycle as a bar in its seasons (scaled to 34 days) */
+function SeasonBar({ len, p, i }) {
+  const w = (n) => `${(Math.max(0, n) / 34) * 100}%`;
+  const ovu = len - 13, per = Math.min(len, p || 5);
+  const segs = [["period", per], ["follicular", Math.min(len, ovu - 1) - per], ["ovulation", len >= ovu && ovu > per ? 1 : 0], ["luteal", len - Math.max(ovu, per)]];
+  return <div className="hcw-hbar" style={{ "--i": i }}>{segs.filter(([, n]) => n > 0).map(([k, n]) => <i key={k} style={{ width: w(Math.min(n, 34)), background: ACC[k] }} />)}</div>;
 }
 
 export function CycleLogSheet({ open, onClose, today, rows, todayLog, avgPeriod }) {

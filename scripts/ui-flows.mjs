@@ -17,7 +17,7 @@ const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY || env.SECRET_KEY, 
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
 await admin.from("checkins").delete().eq("day", today); await admin.from("answers").delete().eq("day", today);
 let fails = 0; const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails++; };
-async function login(page, email) { const { data } = await admin.auth.admin.generateLink({ type: "magiclink", email }); await page.goto(`${BASE}/auth/callback?token_hash=${data.properties.hashed_token}&type=magiclink&next=/today`); await page.waitForLoadState("networkidle"); await page.evaluate(() => localStorage.setItem("duo-nux-v2", JSON.stringify({ welcomed: true, firstEntry: true, seenTabs: { feed: 1, goals: 1, mems: 1, notes: 1, cycle: 1, cal: 1, us: 1 } }))); await page.reload(); await page.waitForLoadState("networkidle"); }
+async function login(page, email) { const { data } = await admin.auth.admin.generateLink({ type: "magiclink", email }); await page.goto(`${BASE}/auth/callback?token_hash=${data.properties.hashed_token}&type=magiclink&next=/today`); await page.waitForLoadState("networkidle"); await page.evaluate(() => localStorage.setItem("duo-nux-v2", JSON.stringify({ welcomed: true, firstEntry: true, seenTabs: { feed: 1, goals: 1, mems: 1, scrapbook: 1, notes: 1, cycle: 1, cal: 1, us: 1 } }))); await page.reload(); await page.waitForLoadState("networkidle"); }
 const browser = await chromium.launch();
 const Z = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
 const H = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
@@ -84,9 +84,14 @@ ok(after === before - 1, `Hamna's feed loses the deleted post live (${before} �
 console.log("cycle log (Hamna) + calendar mark (Zain)");
 await H.goto(BASE + "/cycle"); await H.waitForLoadState("networkidle"); await H.click(".cyc-log-btn"); await H.waitForTimeout(500); const unsel = H.locator(".sheet.show .chip:not(.sel-rose)"); const symTxt = (await unsel.count()) ? await unsel.last().textContent() : null; if (symTxt) { await unsel.last().click(); await H.waitForTimeout(200); } else { await H.fill(".sheet.show input.note-input", "still here 💛"); } await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
 ok((await H.textContent(".cyc-today-log")).includes(symTxt ? symTxt.trim() : "still here"), "today's cycle log saved (" + (symTxt ? symTxt.trim() : "note") + ")");
-await Z.goto(BASE + "/cal/fin"); await Z.waitForLoadState("networkidle"); await Z.click("text=mark this day"); await Z.fill(".mark-add input", "movie night"); await Z.click(".mark-add button"); await Z.waitForTimeout(1000);
-ok((await Z.textContent(".day-panel")).includes("movie night"), "calendar mark added");
+const MARK = "ui-flows mark";
+await Z.goto(BASE + "/cal/fin"); await Z.waitForLoadState("networkidle"); await Z.click("text=mark this day"); await Z.fill(".mark-add input", MARK); await Z.click(".mark-add button"); await Z.waitForTimeout(1000);
+ok((await Z.textContent(".day-panel")).includes(MARK), "calendar mark added");
 await Z.screenshot({ path: `${OUT}/flow_cal_mobile.png`, fullPage: true });
+// take it off again (✕ asks twice) — the flow must leave nothing behind
+const markRow = Z.locator(".cw-row", { hasText: MARK }); await markRow.locator(".cw-x").click(); await Z.waitForTimeout(200); await markRow.locator(".cw-x").click(); await Z.waitForTimeout(1000);
+ok(!(await Z.textContent(".day-panel")).includes(MARK), "calendar mark removed");
+await admin.from("calendar_marks").delete().eq("label", MARK);
 if (errs.length) { console.log("page errors:", errs.slice(0, 5)); fails += errs.length; }
 await browser.close();
 console.log(fails ? `\n${fails} FAILED` : "\nflows clean 💛"); process.exit(fails ? 1 : 0);

@@ -94,6 +94,11 @@ if (await story.count()) {
   await zp.screenshot({ path: `${OUT}/zain_390_story.png` });
   await zp.keyboard.press("Escape"); await zp.waitForTimeout(300);
   check(await zp.locator(".sv").count() === 0, "Escape closes it");
+  // watch them all (→ steps on; past the last one it closes by itself), and the circles go quiet
+  await story.click(); await zp.waitForSelector(".sv");
+  const n = await zp.locator(".sv-bars i").count();
+  for (let k = 0; k < n; k++) { await zp.keyboard.press("ArrowRight"); await zp.waitForTimeout(150); }
+  check(await zp.locator(".sv").count() === 0, `stepping past the last of ${n} closes the viewer`);
   check(await zp.locator(".fd-story.seen").count() >= 1, "a watched circle goes quiet");
 } else console.log("  · no moments today — story circles are quiet (nothing to open)");
 

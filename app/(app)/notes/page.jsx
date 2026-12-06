@@ -7,8 +7,7 @@ import DateField from "@/components/DateField";
 import Editable from "@/components/Editable";
 import { NOTE_COLORS } from "@/lib/palette";
 import { ago, fromKey } from "@/lib/format";
-
-const FMN_SECS = [{ key: "dates", name: "Important dates 🗓", tape: "t-rose" }, { key: "favs", name: "Favorites ⭐", tape: "t-butter" }, { key: "other", name: "Other 💭", tape: "t-sky" }];
+import { MENU, countdown, isAllergy, fitsOnLine, quizQuestion, quizLine, specials } from "@/lib/fmn";
 
 export default function NotesPage() {
   const { supabase, couple, me, partner, toast } = useDuo();
@@ -33,7 +32,6 @@ export default function NotesPage() {
   useEffect(() => { window.scrollTo({ top: 0 }); }, [view]);
   useEffect(() => { if (!armedPeel) return; const t = setTimeout(() => setArmedPeel(null), 3500); return () => clearTimeout(t); }, [armedPeel]);
   const facts = d?.facts || [];
-  const counts = useMemo(() => ({ filled: facts.filter((f) => f.value).length, empty: facts.filter((f) => !f.value).length }), [facts]);
 
   async function addNote(kind, color) {
     const who = filter === "all" ? me.id : filter;
@@ -65,15 +63,7 @@ export default function NotesPage() {
       <p className="pane-sub">Drag them around. ✏️ to edit, 📌 to pin, ✕ twice to peel one off.</p>
       <LoadError error={error} onRetry={refresh} what="the latest" />
 
-      <button className="hub-card fmn-nav" onClick={() => setView("fmn")}>
-        <span className="wm">🌸</span>
-        <div className="hub-info">
-          <div className="hub-name">Forget-me-nots 🌸</div>
-          <div className="hub-line">the little (and big) things — so you never have to ask twice</div>
-          <div className="hub-meta">{counts.filled} things remembered{counts.empty ? ` · ${counts.empty} to fill out ✏️` : " 🎉"}</div>
-        </div>
-        <span className="hub-go">→</span>
-      </button>
+      <FmnSign facts={facts} partner={partner} onOpen={() => setView("fmn")} />
 
       <div className="f-group board-filter">
         <button className={"fchip" + (filter === "all" ? " active" : "")} onClick={() => setFilter("all")}>Both 💛</button>
@@ -193,18 +183,84 @@ function PinSheet({ n, goals, onClose }) {
   );
 }
 
+/* ───── Forget-me-nots: "the house menu" ───── */
+
+const ChalkCup = () => (
+  <svg className="mn-cup" viewBox="0 0 52 56" aria-hidden="true">
+    <g className="mn-steam" stroke="#F4F1E8" strokeWidth="2" fill="none" strokeLinecap="round">
+      <path d="M18 18 q-4 -5 0 -9 q4 -4 0 -8" /><path d="M26 18 q-4 -5 0 -9 q4 -4 0 -8" /><path d="M34 18 q-4 -5 0 -9 q4 -4 0 -8" />
+    </g>
+    <path d="M8 24 h34 v14 q0 14 -17 14 q-17 0 -17 -14z" fill="none" stroke="#F4F1E8" strokeWidth="2.4" strokeLinejoin="round" />
+    <path d="M42 28 q9 0 8 7 q-1 6 -9 6" fill="none" stroke="#F4F1E8" strokeWidth="2.4" />
+    <path d="M20 34 q5 5 10 0" stroke="#F6CBD5" strokeWidth="2" fill="none" />
+  </svg>
+);
+
+/** The corkboard's way in: a little café chalkboard with today's special — one thing you remembered. */
+function FmnSign({ facts, partner, onOpen }) {
+  const lines = useMemo(() => specials(facts, partner), [facts, partner]);
+  const filled = facts.filter((f) => f.value).length;
+  const shown = lines.length ? lines : ["nothing chalked up yet — tap to start ✦"];
+  return (
+    <button className="mn-sign chalk" onClick={onOpen}>
+      <span className="ms-in">
+        <ChalkCup />
+        <span className="ms-txt">
+          <span className="ms-tt">✦ today&apos;s special ✦</span>
+          <span className={"ms-rot n" + shown.length}>{shown.map((l, i) => <span key={i}>{l}</span>)}</span>
+        </span>
+      </span>
+      <span className="ms-ft"><b>Forget-me-nots</b><span>{filled ? `${filled} on the menu` : `${facts.length} to fill in`} →</span></span>
+    </button>
+  );
+}
+
+const BULBS = ["#FFD97A", "#FFB59E", "#F6CBD5", "#ABD3DE", "#C9E3B8"];
+function FairyLights() {
+  const n = 12;
+  let d = "M0 4";
+  for (let i = 0; i < n; i++) d += ` Q${(i + .5) * 100 / n} 20 ${(i + 1) * 100 / n} 4`;
+  return (
+    <div className="mn-lights" aria-hidden="true">
+      <svg viewBox="0 0 100 24" preserveAspectRatio="none"><path d={d} stroke="#6B4628" strokeWidth="1.2" fill="none" vectorEffect="non-scaling-stroke" /></svg>
+      {Array.from({ length: n }, (_, i) => <i key={i} style={{ left: `${(i + .5) * 100 / n}%`, "--b": BULBS[i % 5], animationDelay: `${(i % 3) * 1.1}s` }} />)}
+    </div>
+  );
+}
+
 function Fmn({ facts, back }) {
   const { supabase, couple, me, partner, toast } = useDuo();
-  const [tab, setTab] = useState("us");
+  const [tab, setTab] = useState(partner ? partner.id : me.id);
   const [editing, setEditing] = useState(null); // `${id}:t` | `${id}:v`
   const [armed, setArmed] = useState(null);
+  const [quiz, setQuiz] = useState(false);
+  const [seen, setSeen] = useState({});
+  const [chalked, setChalked] = useState(null); // the one just written in — the chalk writes it on
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(null), 3500); return () => clearTimeout(t); }, [armed]);
+  useEffect(() => { setQuiz(false); setSeen({}); setEditing(null); }, [tab]);
+  useEffect(() => { if (!chalked) return; const t = setTimeout(() => setChalked(null), 1600); return () => clearTimeout(t); }, [chalked]);
   const about = tab === "us" ? null : tab;
   const list = facts.filter((f) => (about ? f.about_profile_id === about : f.about_profile_id === null));
+  const filled = list.filter((f) => f.value);
+  const theirName = tab === "us" || tab === me.id ? null : partner?.display_name;
+  const title = tab === "us" ? "Our usual" : tab === me.id ? "Your usual" : `${partner?.display_name}'s usual`;
+  const sub = tab === "us" ? "the two of you, on one board"
+    : tab === me.id ? `about you — so ${partner?.display_name || "your person"} never has to ask`
+    : filled.length === list.length ? "all chalked in 💛" : `${filled.length} of ${list.length} chalked in · ask nicely for the rest`;
+  const canQuiz = tab !== me.id && filled.length > 0;
+  const checked = filled.filter((f) => seen[f.id]).length;
+
   async function add(section) {
     const { data, error } = await supabase.from("facts").insert({ couple_id: couple.id, about_profile_id: about, section, emoji: "💭", label: "", value: "", sort: list.length }).select().single();
     if (error) toast("couldn't add — " + error.message);
     if (data) setEditing(data.id + ":t");
+  }
+  async function save(f, field, t) {
+    setEditing(null);
+    if (t === f[field]) return;
+    const { error } = await supabase.from("facts").update({ [field]: t }).eq("id", f.id);
+    if (error) { toast(error.message); return; }
+    if (field === "value" && t && !f.value) setChalked(f.id);
   }
   // these hold birthdays and allergies — two taps to remove, never one
   async function remove(f) {
@@ -213,36 +269,84 @@ function Fmn({ facts, back }) {
     const { error } = await supabase.from("facts").delete().eq("id", f.id);
     if (error) toast("couldn't remove — " + error.message);
   }
+  const tabs = [partner && { id: partner.id, label: `${partner.display_name}'s` }, { id: me.id, label: "Yours" }, { id: "us", label: "Ours" }].filter(Boolean);
+
   return (
     <div id="fmnPage">
       <button className="gh-back" onClick={back}>← back to the corkboard</button>
       <h2 className="pane-title">Forget-me-nots 🌸</h2>
-      <p className="pane-sub">Remember the little (and big) things.</p>
-      <div className="f-group fmn-tabs">
-        {partner && <button className={"fchip" + (tab === partner.id ? " active" : "")} onClick={() => setTab(partner.id)}>{partner.display_name}</button>}
-        <button className={"fchip" + (tab === me.id ? " active" : "")} onClick={() => setTab(me.id)}>{me.display_name}</button>
-        <button className={"fchip" + (tab === "us" ? " active" : "")} onClick={() => setTab("us")}>Us 💛</button>
-      </div>
-      {FMN_SECS.map((sec) => (
-        <div className="fmn-sec" key={sec.key}>
-          <span className={"fmn-tape " + sec.tape} />
-          <div className="fs-head"><span className="fs-title">{sec.name}</span><button className="fs-add" aria-label="Add a forget-me-not" onClick={() => add(sec.key)}>＋</button></div>
-          <div className="fs-rows">
-            {list.filter((f) => f.section === sec.key).map((f) => (
-              <div className="fmn-item" key={f.id}>
-                <span className="fi-emoji">{f.emoji}</span>
-                <div className="fi-main">
-                  <Editable as="div" className="fi-t" value={f.label} placeholder="name me" editing={editing === f.id + ":t"} onStart={() => setEditing(f.id + ":t")}
-                    onCommit={async (t) => { setEditing(null); if (t !== f.label) { const { error } = await supabase.from("facts").update({ label: t }).eq("id", f.id); if (error) toast(error.message); } }} />
-                  <Editable as="div" className="fi-v" value={f.value} placeholder="fill me out ✏️" editing={editing === f.id + ":v"} onStart={() => setEditing(f.id + ":v")}
-                    onCommit={async (t) => { setEditing(null); if (t !== f.value) { const { error } = await supabase.from("facts").update({ value: t }).eq("id", f.id); if (error) toast(error.message); } }} />
+      <p className="pane-sub">The house menu — everything they love, chalked up.</p>
+      <div className="mn-wall">
+        <FairyLights />
+        <div className="mn-tags" role="tablist">
+          {tabs.map((x) => <button key={x.id} role="tab" aria-selected={tab === x.id} className={"mn-tag chalk" + (tab === x.id ? " on" : "")} onClick={() => setTab(x.id)}>{x.label}</button>)}
+        </div>
+        <div className={"mn-board chalk" + (quiz ? " quizzing" : "")}>
+          {canQuiz && <button className={"mn-quiz" + (quiz ? " on" : "")} onClick={() => { setQuiz(!quiz); setSeen({}); setEditing(null); }}>{quiz ? "✓ done" : "🙈 quiz me"}</button>}
+          <div className="mn-title">{title}</div>
+          <svg className="mn-under" viewBox="0 0 150 10" aria-hidden="true"><path d="M4 6 Q40 1 75 5 T146 4" stroke="#F6CBD5" strokeWidth="2.2" fill="none" strokeLinecap="round" /></svg>
+          <div className="mn-sub">{quiz ? quizLine(checked, filled.length, theirName) : sub}</div>
+          <div className="mn-cols">
+            {MENU.map((sec) => {
+              const rows = list.filter((f) => f.section === sec.key && (!quiz || f.value))
+                .sort((a, b) => (isAllergy(a) && a.value ? 1 : 0) - (isAllergy(b) && b.value ? 1 : 0));
+              if (quiz && !rows.length) return null;
+              return (
+                <div className={"mn-sec s-" + sec.key} key={sec.key}>
+                  <h5>{sec.title}</h5>
+                  {rows.map((f) => quiz
+                    ? <QuizLine key={f.id} f={f} name={theirName} seen={!!seen[f.id]} onPeek={() => setSeen((s) => ({ ...s, [f.id]: !s[f.id] }))} />
+                    : <MenuLine key={f.id} f={f} editing={editing} setEditing={setEditing} save={save} armed={armed === f.id} onRemove={() => remove(f)} chalked={chalked === f.id} />)}
+                  {!quiz && <button className="mn-add" onClick={() => add(sec.key)}>＋ chalk one up</button>}
                 </div>
-                <button className="fi-x" aria-label={armed === f.id ? "Tap again to remove" : "Remove"} style={armed === f.id ? { background: "var(--rose)", color: "#fff", width: "auto", padding: "0 8px" } : undefined} onClick={() => remove(f)}>{armed === f.id ? "sure?" : "✕"}</button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
-      ))}
+        <div className="mn-ledge" aria-hidden="true"><i /><i /></div>
+      </div>
     </div>
+  );
+}
+
+const ChalkRing = () => <svg className="mn-ring" viewBox="0 0 64 40" preserveAspectRatio="none" aria-hidden="true"><path d="M8 22 C6 8 54 4 58 18 C62 32 14 38 9 24 C7 18 20 10 34 9" stroke="#FFE39A" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>;
+
+function MenuLine({ f, editing, setEditing, save, armed, onRemove, chalked }) {
+  const eT = editing === f.id + ":t", eV = editing === f.id + ":v";
+  const onLine = !eV && (!f.value || fitsOnLine(f.value));
+  const cd = countdown(f);
+  const value = (cls) => (
+    <Editable as="span" className={cls} value={f.value} placeholder="ask?" editing={eV} onStart={() => setEditing(f.id + ":v")} onCommit={(t) => save(f, "value", t)} />
+  );
+  const x = (
+    <button className={"mn-x" + (armed ? " armed" : "")} aria-label={armed ? "Tap again to remove" : "Remove"} onClick={(e) => { e.stopPropagation(); onRemove(); }}>{armed ? "sure?" : "✕"}</button>
+  );
+  const label = <Editable as="span" className="mn-t" value={f.label} placeholder="name me" editing={eT} onStart={() => setEditing(f.id + ":t")} onCommit={(t) => save(f, "label", t)} />;
+  if (isAllergy(f) && f.value && !eV) {
+    return <div className={"mn-notice" + (chalked ? " write" : "")}>{x}<b>⚠ allergy notice:</b> {value("mn-v")}</div>;
+  }
+  return (
+    <div className={"mn-item" + (chalked ? " write" : "") + (f.value ? "" : " blank")}>
+      <div className="mn-line">
+        <span className="mn-emo">{f.emoji}</span>{label}<span className="mn-ld" />
+        {onLine && <span className="mn-pr">{value("mn-v")}{cd?.soon && <ChalkRing />}</span>}
+        {x}
+      </div>
+      {!onLine && <div className="mn-long">{value("mn-v")}</div>}
+      {cd && <span className={"mn-cd" + (cd.soon ? " soon" : "")}>{cd.text}</span>}
+    </div>
+  );
+}
+
+function QuizLine({ f, name, seen, onPeek }) {
+  const onLine = fitsOnLine(f.value);
+  return (
+    <button className={"mn-item mn-q" + (seen ? " seen write" : "")} onClick={onPeek} aria-label={seen ? f.value : quizQuestion(f, name) + " — tap to check"}>
+      <span className="mn-line">
+        <span className="mn-emo">{f.emoji}</span><span className="mn-t">{f.label}</span><span className="mn-ld" />
+        {seen ? (onLine && <span className="mn-pr"><span className="mn-v">{f.value}</span></span>) : <span className="mn-hide">? tap</span>}
+      </span>
+      {seen && !onLine && <span className="mn-long"><span className="mn-v">{f.value}</span></span>}
+    </button>
   );
 }

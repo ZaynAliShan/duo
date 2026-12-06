@@ -16,3 +16,4 @@ shots
 .vercel
 .env*
 shots/responsive/
+__pycache__/

@@ -5,7 +5,7 @@ import MiniCal from "./MiniCal";
 import { fromKey, keyOf, todayKey } from "@/lib/format";
 import { useDuo } from "./DuoProvider";
 
-/** Month · Month · Month · All time · Custom… — shared by Us and Memories.
+/** Month · Month · Month · All time · Custom… — shared by Us (and once by Memories, now Our scrapbook).
  *  value: {mode:'month'|'all'|'custom', month:'YYYY-MM', from:'YYYY-MM-DD', to:'YYYY-MM-DD'} */
 export function useMonthFilter() {
   const { tz } = useDuo();

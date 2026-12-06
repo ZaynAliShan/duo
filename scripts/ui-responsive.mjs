@@ -28,7 +28,7 @@ const VIEWPORTS = [
   ["laptop-1280", 1280, 800], ["laptop-1366", 1366, 768], ["laptop-1440", 1440, 900], ["desk-1920", 1920, 1080], ["qhd-2560", 2560, 1440], ["4k-3840", 3840, 2160],
 ];
 const PUBLIC = ["/", "/login", "/offline", "/join/NOPE"];
-const PRIVATE = ["/today", "/feed", "/goals", "/mems", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending", "/budget", "/accounts", "/accounts/statement", "/office", "/office/import"];
+const PRIVATE = ["/today", "/feed", "/goals", "/scrapbook", "/notes", "/cycle", "/cal", "/cal/fin", "/cal/cycle", "/us", "/spending", "/budget", "/accounts", "/accounts/statement", "/office", "/office/import"];
 
 const measure = () => {
   const de = document.documentElement, vw = de.clientWidth;

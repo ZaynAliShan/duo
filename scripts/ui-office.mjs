@@ -96,7 +96,7 @@ await login(zp, "a@duo.test"); await calm(zp);
 console.log("Zain · 390×844 · switching office on");
 check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Feed|More", "before: Today · Spending · Budget · Feed · More, no Office anywhere");
 await zp.goto(BASE + "/us#settings"); await zp.waitForSelector("#office-switch"); await calm(zp);
-await zp.locator("#office-switch .cyc-share").click();
+await zp.locator("#office-switch .us-tg").click();
 await zp.waitForSelector(".tabbar .tab[data-pane='office']");
 check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Office|More", "after the switch: Today · Spending · Budget · Office · More");
 await zp.waitForSelector(".moved-note");

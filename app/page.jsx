@@ -99,7 +99,7 @@ const FEATURES = [
   {
     key: "us", e: "💌", name: "Us",
     line: "Your story so far — and a letter every month.",
-    body: "Totals since day one — never a scoreboard. Each month Duo writes a recap letter from last month's entries, to open together. Every photo you kept lives next door in Memories, as a polaroid wall.",
+    body: "Totals since day one — never a scoreboard. Each month Duo writes a recap letter from last month's entries, to open together. Every photo you kept lives next door in Our scrapbook, a book you turn page by page.",
     mock: (
       <div className="mk mk-us">
         <div className="env"><div className="flap" /><div className="letter">Dear us…</div></div>

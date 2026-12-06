@@ -26,7 +26,7 @@ const catColor = (c, i) => CAT_COLORS[c?.name] || JAR_COLORS[i % JAR_COLORS.leng
 const CARD_KEY = "duo-budget-card-v1"; // the last card looked at, on this device
 const shiftDay = (k, by) => { const x = fromKey(k); x.setDate(x.getDate() + by); return format(x, "yyyy-MM-dd"); };
 
-/** Budget 🫙 — one plan per card, cash included (../plan-budgeting.md §0). Your cards on top (a stack on a phone, a
+/** Budget 🫙 — one plan per card, cash included (../docs/plans/plan-budgeting.md §0). Your cards on top (a stack on a phone, a
  *  column on a laptop); tap one and its plan appears: "In December, Personal Account · Faysal has Rs 120,000 to
  *  plan.", then two shelves of jars that count only what was paid with that card. Tap the month to look back; a
  *  finished month is read-only. Either of you can change any card's plan; only this month can change. */

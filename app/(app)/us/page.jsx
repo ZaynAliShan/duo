@@ -1,97 +1,211 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+/* Us — C · warm & clear (Zain's pick from duo-us-reskin.html): the two of you up top (faces, days together, the next
+ * round number and monthly mark), keepsakes, last month's letter in an envelope, then one plain settings list whose
+ * rows open small sheets. Logic is unchanged from the old page: recap caching, two-tap leave/delete, timezone confirm,
+ * realtime-safe name field. */
+import "./us.css";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { addMonths, differenceInCalendarDays, format, subMonths } from "date-fns";
+import { format, subMonths } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
 import Photo from "@/components/Photo";
-import { fmt, dayKey, todayKey, fromKey } from "@/lib/format";
+import Sheet from "@/components/Sheet";
+import CountUp from "@/components/CountUp";
+import { heartPop } from "@/components/Confetti";
+import { fmt, dayKey, todayKey, fromKey, initials } from "@/lib/format";
 import { SWATCHES } from "@/lib/palette";
 import { buildRecap } from "@/lib/recap";
+import { together, keepsakes, streakLine } from "@/lib/us";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { signOutClean } from "@/lib/session";
 import { copy } from "@/lib/copy";
 import AccountForm, { acctEmoji } from "@/components/AccountForm";
 import DateField from "@/components/DateField";
 
+const rs = (n) => fmt(n);
+
 export default function UsPage() {
   const { supabase, couple, me, partner, tz, categories } = useDuo();
   const today = todayKey(tz);
   const [d, refresh, error] = useLive(["entries", "goal_contributions", "goals", "categories", "couples", "profiles"], async () => {
     if (!couple) return null;
-    const [e, c, g, r] = await Promise.all([
+    const [e, c, g, r, cy] = await Promise.all([
       supabase.from("entries").select("*").eq("couple_id", couple.id).order("happened_at"),
       supabase.from("goal_contributions").select("*").eq("couple_id", couple.id).order("created_at"),
       supabase.from("goals").select("*").eq("couple_id", couple.id),
       supabase.from("recaps").select("*").eq("couple_id", couple.id),
+      supabase.from("cycles").select("user_id").eq("couple_id", couple.id).limit(200),
     ]);
-    return { entries: must(e).map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: must(c).map((x) => ({ ...x, k: dayKey(x.created_at, tz) })), goals: must(g), recaps: must(r) };
+    return { entries: must(e).map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: must(c).map((x) => ({ ...x, k: dayKey(x.created_at, tz) })),
+      goals: must(g), recaps: must(r), cycleUsers: [...new Set((cy.data || []).map((x) => x.user_id))] };
   });
+  // one sheet, its content kept while it slides away
+  const [sheet, setSheet] = useState({ kind: null, open: false });
+  const open = (kind) => setSheet({ kind, open: true });
+  const close = () => setSheet((s) => ({ ...s, open: false }));
+  // /us#accounts and /us#dates open their sheet, /us#settings scrolls there — on arrival and when only the hash changes
+  const ready = !!d;
+  useEffect(() => {
+    if (!ready) return;
+    const go = () => {
+      const h = location.hash.slice(1);
+      if (h === "accounts") open("cards"); else if (h === "dates") open("dates");
+      else if (h === "settings") document.getElementById("settings")?.scrollIntoView({ block: "start" });
+    };
+    go(); addEventListener("hashchange", go);
+    return () => removeEventListener("hashchange", go);
+  }, [ready]);
+
   if (!d) return <><h2 className="pane-title">Us 💛</h2><LoadError error={error} onRetry={refresh} what="this page" /></>;
+  // her cycle row: only for whoever's cycle it is (or when nobody has one yet)
+  const showCycle = d.cycleUsers.includes(me.id) || !d.cycleUsers.length;
   return (
-    <>
+    <div className="us">
       <LoadError error={error} onRetry={refresh} what="the latest" />
-      <Story d={d} today={today} />
-      <Recap d={d} today={today} />
-      <Settings />
-      <button className="nux-replay" onClick={() => window.dispatchEvent(new Event("duo-nux-replay"))}>take the tour again 💛</button>
-    </>
+      <h2 className="pane-title us-title">Us 💛</h2>
+      <Hero today={today} onDates={() => open("dates")} />
+      <div className="us-cols">
+        <div className="us-col">
+          <Keepsakes d={d} today={today} />
+          <Recap d={d} today={today} />
+        </div>
+        <div className="us-col" id="settings">
+          <h3 className="us-h">Settings</h3>
+          <SettingsList open={open} showCycle={showCycle} />
+          <button className="us-tour" onClick={() => window.dispatchEvent(new Event("duo-nux-replay"))}>take the tour again 💛</button>
+        </div>
+      </div>
+      <Sheet open={sheet.open} onClose={close} className="us-sheet">
+        {sheet.kind === "you" && <YouSheet />}
+        {sheet.kind === "dates" && <DatesSheet today={today} />}
+        {sheet.kind === "tz" && <TzSheet />}
+        {sheet.kind === "cats" && <Categories />}
+        {sheet.kind === "cards" && <Accounts />}
+        {sheet.kind === "door" && <DoorSheet open={sheet.open} />}
+        <button className="save-btn us-done" onClick={close}>done</button>
+      </Sheet>
+    </div>
   );
 }
 
-/* ① since day one */
-function Story({ d, today }) {
-  const { couple, categories, tz } = useDuo();
-  const T = fromKey(today);
-  const stats = useMemo(() => {
-    // saved together = all contributions + Σ finished months of capped categories: max(0, cap − spent)
-    let saved = d.contribs.reduce((s, c) => s + Number(c.amount), 0);
-    const capped = categories.filter((c) => c.monthly_cap && !c.archived);
-    if (capped.length && d.entries.length) {
-      // every FINISHED calendar month since the first entry — a quiet month counts its full caps too
-      const first = d.entries.reduce((min, e) => (e.k < min ? e.k : min), d.entries[0].k).slice(0, 7);
-      for (let m = fromKey(first + "-01"); ; m = addMonths(m, 1)) {
-        const mk = format(m, "yyyy-MM");
-        if (mk >= today.slice(0, 7)) break;
-        capped.forEach((c) => {
-          const spent = d.entries.filter((e) => e.kind === "expense" && e.category_id === c.id && e.k.startsWith(mk)).reduce((s, e) => s + Number(e.amount), 0);
-          saved += Math.max(0, Number(c.monthly_cap) - spent);
-        });
-      }
-    }
-    const days = [...new Set(d.entries.filter((e) => e.source !== "statement").map((e) => e.k))].sort();
-    let longest = 0, run = 0, prev = null;
-    days.forEach((k) => { run = prev && differenceInCalendarDays(fromKey(k), fromKey(prev)) === 1 ? run + 1 : 1; longest = Math.max(longest, run); prev = k; });
-    const done = d.goals.filter((g) => g.completed_at).length;
-    return { saved, longest, done };
-  }, [d, categories, today]);
+function Face({ p, cls }) {
+  return <span className={"us-face " + cls}>{p?.avatar_url ? <Photo bucket="avatars" path={p.avatar_url} /> : initials(p?.display_name)}</span>;
+}
+
+/* ① the two of you */
+function Hero({ today, onDates }) {
+  const { couple, me, partner } = useDuo();
+  const router = useRouter();
   const since = couple.together_since || couple.anniversary;
+  const t = useMemo(() => together(since, today), [since, today]);
+  const bar = t && !t.future && (
+    <div className="us-ms">
+      <div className="us-bar"><i style={{ "--w": `${Math.round(t.round.pct * 100)}%` }} /></div>
+      <div className="us-ms-l"><span>{t.round.prev || "day one"}</span><span>{t.round.next} days · {t.round.on}</span></div>
+    </div>
+  );
   return (
-    <section className="us-sec">
-      <div className="us-sec-head"><h3 className="us-sec-title">Our story 💛</h3><p className="us-sec-hint">All-time keepsakes. The money picture and soft caps now live in <Link href="/spending">Spending 💸</Link></p></div>
-      <div className="forever">
-        <div className="f-stat"><div className="v"><Count n={stats.saved} prefix="Rs " /></div><div className="k">saved together <small style={{ display: "block", fontWeight: 600, opacity: .75 }}>jars + what stayed under the soft caps</small></div></div>
-        <div className="f-stat"><div className="v"><Count n={stats.longest} suffix=" days" /></div><div className="k">longest streak</div></div>
-        <div className="f-stat"><div className="v"><Count n={stats.done} suffix=" 🎉" /></div><div className="k">goals completed</div></div>
-        <div className="f-stat"><div className="v">{since ? format(fromKey(since), "MMM d, yyyy") : "—"}</div><div className="k">together since 💛</div></div>
+    <section className="us-hero">
+      <div className="us-faces">
+        <Face p={me} cls="me" />
+        {partner && <><span className="us-heart" aria-hidden="true">💛</span><Face p={partner} cls="them" /></>}
+      </div>
+      <div className="us-hero-mid">
+        <div className="us-names">{me.display_name}{partner ? ` & ${partner.display_name}` : ""}</div>
+        {!t ? (
+          <button className="us-add-day" onClick={onDates}>when did it all start? add the day →</button>
+        ) : t.future ? (
+          <div className="us-sub">it all starts {t.startsIn} · {t.startsOn} 💛</div>
+        ) : (
+          <>
+            <div className="us-days"><b><CountUp n={t.days} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1300} delay={250} /></b>{t.days === 1 ? "day" : "days"} together</div>
+            <div className="us-sub">{t.span} · since {format(fromKey(since), "d MMM yyyy")}</div>
+            <div className="us-only-phone">{bar}</div>
+            <button className="us-rib" onClick={onDates}>{t.mark.today ? `🎉 ${t.mark.name} today!` : `🗓 ${t.mark.name} · ${t.mark.on} · ${t.mark.in}`}</button>
+          </>
+        )}
+        {!partner && <button className="us-add-day" onClick={() => router.push("/waiting")}>invite your person →</button>}
+      </div>
+      <div className="us-only-wide">{bar}</div>
+    </section>
+  );
+}
+
+/* a small flame for a day you two wrote something; the tile's streak row */
+function Flame() {
+  return (
+    <svg viewBox="0 0 20 26" width="21" height="27" aria-hidden="true">
+      <path d="M10 1c1 4.5 6.5 7.5 6.5 14.2A6.5 6.5 0 0 1 3.5 15.4c0-3.4 1.7-5.4 3.4-7 0 2.4.9 4 2.5 4.4C8.6 9 9.2 4.6 10 1z" fill="var(--us-flame-out)" />
+      <path d="M10 12.5c1.9 1.8 3 3.2 3 5.1a3 3 0 0 1-6 0c0-1.6.9-2.9 3-5.1z" fill="var(--us-flame-in)" />
+    </svg>
+  );
+}
+
+/* ② keepsakes — all time */
+function Keepsakes({ d, today }) {
+  const { couple, categories } = useDuo();
+  const k = useMemo(() => keepsakes({ entries: d.entries, contribs: d.contribs, goals: d.goals, categories, todayKey: today }), [d, categories, today]);
+  const since = couple.together_since || couple.anniversary;
+  const days = ["S", "M", "T", "W", "T", "F", "S"];
+  const ring = k.nearest ? Math.round(k.nearest.pct * 100) : 0;
+  return (
+    <section className="us-keeps">
+      <div className="us-h-row">
+        <h3 className="us-h">Keepsakes</h3>
+        {since && <span className="us-inked" aria-hidden="true"><b>DUO</b><span>since</span><span className="dt">{format(fromKey(since), "d.M.yy")}</span></span>}
+      </div>
+      <Link href="/goals" className="us-kp us-kp-jar" style={{ "--i": 0 }}>
+        <span className="us-jar" aria-hidden="true"><span className="lid" /><span className="glass"><i style={{ "--f": `${Math.max(14, Math.min(92, Math.round(k.fill * 100)))}%` }} /></span></span>
+        <span className="us-kp-t">
+          <span className="v"><CountUp n={k.saved} f={(x) => rs(x)} delay={200} /></span>
+          <span className="k">saved together</span>
+          <span className="s">{k.jars ? `in ${k.jars} ${k.jars === 1 ? "jar" : "jars"}` : "jars + what stayed under the soft caps"}{k.thisMonth > 0 ? ` · +${rs(k.thisMonth)} this month` : ""}</span>
+        </span>
+      </Link>
+      <div className="us-kp-two">
+        <div className="us-kp us-kp-streak" style={{ "--i": 1 }}>
+          <span className="v"><CountUp n={k.longest} delay={300} /> {k.longest === 1 ? "day" : "days"}</span>
+          <span className="k">{streakLine(k)}</span>
+          <span className="us-week" aria-label="the last seven days">
+            {k.week.map((w, i) => (
+              <span key={w.k} className={(w.on ? "on" : "") + (w.on && k.week[i - 1]?.on ? " join" : "") + (w.today ? " now" : "")} style={{ "--j": i }}>
+                <i>{w.on ? <Flame /> : null}</i>{days[fromKey(w.k).getDay()]}
+              </span>
+            ))}
+          </span>
+        </div>
+        <Link href="/goals" className="us-kp us-kp-goal" style={{ "--i": 2 }}>
+          {k.done ? (
+            <>
+              <span className="us-trophy" aria-hidden="true">{k.lastDone.emoji}</span>
+              <span className="v">{k.done} 🎉</span>
+              <span className="k">{k.done === 1 ? "goal done" : "goals done"}</span>
+              <span className="s">last: {k.lastDone.name}</span>
+            </>
+          ) : k.nearest ? (
+            <>
+              <span className="us-ring" style={{ "--us-pct": ring }} aria-hidden="true"><span>{k.nearest.emoji}</span></span>
+              <span className="v">{ring}%</span>
+              <span className="k">{k.nearest.name}</span>
+              <span className="s">first 🎉 on its way</span>
+            </>
+          ) : (
+            <>
+              <span className="us-trophy" aria-hidden="true">🫙</span>
+              <span className="v">first jar?</span>
+              <span className="s">start one in Goals</span>
+            </>
+          )}
+        </Link>
       </div>
     </section>
   );
 }
-function Count({ n, prefix = "", suffix = "" }) {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { setV(n); return; }
-    const t0 = performance.now(); let raf;
-    const tick = (t) => { const k = Math.min(1, (t - t0) / 1100), e = 1 - Math.pow(1 - k, 3); setV(Math.round(n * e)); if (k < 1) raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
-  }, [n]);
-  return prefix + v.toLocaleString("en-PK") + suffix;
-}
 
-/* ③ last month — the recap envelope, cached in `recaps`, regenerated if an entry in that month was edited later */
+/* ③ last month — the recap, cached in `recaps`, regenerated if an entry in that month was edited later */
 function Recap({ d, today }) {
-  const { supabase, couple, categories } = useDuo();
+  const { supabase, couple, categories, me, partner } = useDuo();
   const lastM = format(subMonths(fromKey(today.slice(0, 7) + "-01"), 1), "yyyy-MM");
   const prevM = format(subMonths(fromKey(lastM + "-01"), 1), "yyyy-MM");
   const recap = useMemo(() => {
@@ -102,7 +216,7 @@ function Recap({ d, today }) {
   }, [d, lastM, categories]);
   const wrote = useRef(0);
   useEffect(() => {
-    // cache so the envelope is stable; regenerate when an entry from that month was edited after the last generation.
+    // cache so the letter is stable; regenerate when an entry from that month was edited after the last generation.
     // `recaps` has no realtime feed, so remember our own write — otherwise every event re-upserts against stale data.
     const cached = d.recaps.find((r) => r.month === lastM + "-01");
     const latestEdit = d.entries.filter((e) => e.k.startsWith(lastM)).reduce((m, e) => Math.max(m, new Date(e.updated_at).getTime()), 0);
@@ -112,41 +226,100 @@ function Recap({ d, today }) {
       supabase.from("recaps").upsert({ couple_id: couple.id, month: lastM + "-01", payload: recap, generated_at: new Date(wrote.current).toISOString() }).then(() => {});
     }
   }, [recap]);
+
+  const [isOpen, setOpen] = useState(false);
+  const letter = useRef(); const [h, setH] = useState(200);
+  useLayoutEffect(() => { if (letter.current) setH(letter.current.offsetHeight); }, [recap, isOpen]);
+  const popped = useRef(false);
   const name = format(fromKey(lastM + "-01"), "MMMM");
+  const quiet = !recap.total && !recap.goalLines.length && !recap.moments;
+  function toggle(e) {
+    const next = !isOpen; setOpen(next);
+    if (next && !popped.current) { popped.current = true; const el = e.currentTarget; setTimeout(() => heartPop(el.querySelector(".us-letter")), 900); }
+  }
   return (
-    <section className="us-sec">
-      <div className="us-sec-head"><div className="us-eyebrow">Last month</div><h3 className="us-sec-title">The recap card 💌</h3><p className="us-sec-hint">Written from last month's entries the first time either of you opens Us in a new month — open it together.</p></div>
-      <details className="recap-fold">
-        <summary><span className="rf-ico">💌</span><span className="rf-closed">Open {name}'s recap</span><span className="rf-open">Tuck it back in 💛</span></summary>
-        <div className="recap">
-          <div className="stamp">{name} recap</div>
-          <h4>Last month, together:</h4>
-          <ul>
-            <li>Spent <b>{fmt(recap.total)}</b>{recap.topCat && <> · top category <b>{recap.topCat.name} {recap.topCat.emoji}</b></>}</li>
-            {recap.biggest && <li>Biggest single: <b>{fmt(recap.biggest.amount)}</b>{recap.biggest.note ? ` — ${recap.biggest.note}` : ` — ${recap.biggest.category}`}</li>}
-            {recap.goalLines.map((g) => <li key={g.name}>Added <b>{fmt(g.amount)}</b> to {g.name} {g.emoji}</li>)}
-            {recap.moments > 0 && <li>{recap.moments} {recap.moments === 1 ? "moment" : "moments"} kept ✨</li>}
-          </ul>
-          <div className="cheer">{recap.cheer}</div>
-        </div>
-      </details>
+    <section className="us-recap">
+      <h3 className="us-h">Last month</h3>
+      <button className={"us-env" + (isOpen ? " open" : "")} style={{ "--lh": `${h}px` }} onClick={toggle} aria-expanded={isOpen}
+        aria-label={isOpen ? `tuck ${name}'s letter back in` : `open ${name}'s letter`}>
+        <span className="us-env-back" />
+        <span className="us-slot">
+          <span className="us-letter" ref={letter}>
+            <span className="us-l-h">{name}, together 💌</span>
+            {quiet ? <span className="us-l-li">a quiet month — nothing logged. That's allowed 💛</span> : <>
+              <span className="us-l-li">spent <b>{fmt(recap.total)}</b>{recap.topCat && <> · mostly {recap.topCat.name} {recap.topCat.emoji}</>}</span>
+              {recap.biggest && <span className="us-l-li">biggest: <b>{fmt(recap.biggest.amount)}</b> — {recap.biggest.note || recap.biggest.category}</span>}
+              {recap.goalLines.map((g) => <span className="us-l-li" key={g.name}>added <b>{fmt(g.amount)}</b> to {g.name} {g.emoji}</span>)}
+              {recap.moments > 0 && <span className="us-l-li">{recap.moments} {recap.moments === 1 ? "moment" : "moments"} kept ✨</span>}
+            </>}
+            {recap.cheer && <span className="us-l-cheer">{recap.cheer}</span>}
+            <span className="us-l-sign">— {me.display_name}{partner ? ` & ${partner.display_name}` : ""}</span>
+          </span>
+        </span>
+        <span className="us-env-front"><span className="us-env-to">to {me.display_name}{partner ? ` & ${partner.display_name}` : ""}</span></span>
+        <span className="us-env-stamp" aria-hidden="true"><i>💌</i></span>
+        <span className="us-env-mark" aria-hidden="true">{format(fromKey(today.slice(0, 7) + "-01"), "d MMM")}</span>
+        <span className="us-env-flap" />
+        <span className="us-seal" aria-hidden="true">{initials(name)}</span>
+      </button>
+      <div className="us-env-hint">{isOpen ? "tap to tuck it back in" : `${name}'s letter — tap to open`}</div>
     </section>
   );
 }
 
-/* profile + couple settings */
-function Settings() {
-  const { supabase, me, partner, couple, reload, toast, theme, flipTheme, categories, officeReady } = useDuo();
+/* ④ settings — one plain list; rows show their value, switches flip in place, the rest open a sheet */
+function Row({ ico, title, sub, value, onClick, children, id, quiet }) {
+  const body = <><span className="ic" aria-hidden="true">{ico}</span><span className="t">{title}{sub && <small>{sub}</small>}</span>{value != null && <span className="v">{value}</span>}{children}{onClick && <span className="chev" aria-hidden="true">›</span>}</>;
+  return onClick ? <button id={id} className={"us-li" + (quiet ? " quiet" : "")} onClick={onClick}>{body}</button> : <div id={id} className="us-li">{body}</div>;
+}
+function Switch({ on, onClick, label }) {
+  return <button className={"us-tg" + (on ? " on" : "")} role="switch" aria-checked={!!on} aria-label={label} onClick={onClick} />;
+}
+function SettingsList({ open, showCycle }) {
+  const { supabase, me, partner, couple, reload, toast, theme, flipTheme, categories, officeReady, accountsReady, myAccounts } = useDuo();
   const router = useRouter();
+  const saveProfile = async (patch) => { const { error } = await supabase.from("profiles").update(patch).eq("id", me.id); if (error) toast(error.message); else reload(); };
+  const live = categories.filter((c) => !c.archived);
+  const since = couple.together_since || couple.anniversary;
+  const city = (couple.timezone || "").split("/").pop().replace(/_/g, " ");
+  return (
+    <>
+      <div className="us-gt">You</div>
+      <div className="us-grp">
+        <Row ico={<Face p={me} cls="mini" />} title={me.display_name} sub="name, colour, photo" value={<span className="us-dot" />} onClick={() => open("you")} />
+        <Row ico={theme === "dark" ? "🌙" : "☀️"} title="Dark mode" sub={theme === "dark" ? "on — easy on the eyes" : "off"}><Switch on={theme === "dark"} onClick={flipTheme} label="dark mode" /></Row>
+        {officeReady && <Row id="office-switch" ico="🏢" title="I log office expenses" sub={me.office_on ? "Office page + an Office tab in ＋" : "adds an Office page, kept apart from home"}>
+          <Switch on={me.office_on} onClick={() => saveProfile({ office_on: !me.office_on })} label="office expenses" /></Row>}
+        {showCycle && <Row ico="🌸" title="Cycle sharing" sub={me.cycle_shared ? `sharing with ${partner?.display_name || "them"}` : "just for me"}>
+          <Switch on={me.cycle_shared} onClick={() => saveProfile({ cycle_shared: !me.cycle_shared })} label="cycle sharing" /></Row>}
+      </div>
+      <div className="us-gt">Our Duo</div>
+      <div className="us-grp">
+        <Row ico="💛" title="Together since & anniversary" sub="marked every month on the calendar" value={since ? format(fromKey(since), "d MMM yyyy") : "add"} onClick={() => open("dates")} />
+        <Row ico="🕰" title={'What "today" means'} sub="the day every entry lands on" value={city} onClick={() => open("tz")} />
+        {!partner && <Row ico="💌" title="Your person" sub="they haven't joined yet" value="invite" onClick={() => router.push("/waiting")} />}
+      </div>
+      <div className="us-gt">Money setup</div>
+      <div className="us-grp">
+        <Row ico="🏷" title="Categories" sub={`${live.length} shared by you both`} value={<span className="us-emo">{live.slice(0, 5).map((c) => c.emoji).join("")}</span>} onClick={() => open("cats")} />
+        {accountsReady && <Row ico="💳" title="My cards & cash" sub="only you can change yours" value={myAccounts.length} onClick={() => open("cards")} />}
+      </div>
+      <div className="us-gt">Account</div>
+      <div className="us-grp">
+        <Row ico="🚪" title="Sign out, leave or delete" quiet onClick={() => open("door")} />
+      </div>
+    </>
+  );
+}
+
+/* sheets */
+function YouSheet() {
+  const { supabase, me, reload, toast } = useDuo();
   const [name, setName] = useState(me.display_name); const [color, setColor] = useState(me.avatar_color);
-  const [armed, setArmed] = useState(null); // 'leave' | 'delete'
-  const [tzPending, setTzPending] = useState(null);
   const nameRef = useRef(); const fileRef = useRef();
   // a realtime `profiles` event must not wipe what's being typed right now
   useEffect(() => { if (document.activeElement !== nameRef.current) setName(me.display_name); setColor(me.avatar_color); }, [me]);
-  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(null), 6000); return () => clearTimeout(t); }, [armed]);
-  const saveProfile = async (patch) => { const { error } = await supabase.from("profiles").update(patch).eq("id", me.id); if (error) toast(error.message); else { reload(); } };
-  const saveCouple = async (patch) => { const { error } = await supabase.from("couples").update(patch).eq("id", couple.id); if (error) toast(error.message); else reload(); };
+  const saveProfile = async (patch) => { const { error } = await supabase.from("profiles").update(patch).eq("id", me.id); if (error) toast(error.message); else reload(); };
   async function pickPhoto(e) {
     const f = e.target.files?.[0]; if (!f) return;
     try {
@@ -156,6 +329,63 @@ function Settings() {
       if (me.avatar_url && me.avatar_url !== p) removeQuietly(supabase, "avatars", me.avatar_url);
     } catch (err) { toast(err?.message?.includes("format") ? err.message : "that photo didn't upload 💛"); }
   }
+  return (
+    <>
+      <h3 className="us-sh-t">You 💛</h3>
+      <p className="us-sh-s">only you can change these</p>
+      <div className="us-photo">
+        <button onClick={() => fileRef.current?.click()} aria-label="change your photo"><Face p={{ ...me, display_name: name || me.display_name }} cls="big" /><span>change photo</span></button>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} />
+      </div>
+      <label className="us-sr"><span className="k">name</span>
+        <input ref={nameRef} className="note-input" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== me.display_name && saveProfile({ display_name: name.trim() })} /></label>
+      <div className="us-sr"><span className="k">your colour</span>
+        <div className="us-sws">{SWATCHES.map((s) => <button key={s.key} className={"swatch" + (color === s.main ? " sel" : "")} style={{ background: s.main }} onClick={() => { setColor(s.main); saveProfile({ avatar_color: s.main }); }} aria-label={s.key} />)}</div></div>
+    </>
+  );
+}
+
+function DatesSheet({ today }) {
+  const { supabase, couple, reload, toast } = useDuo();
+  const saveCouple = async (patch) => { const { error } = await supabase.from("couples").update(patch).eq("id", couple.id); if (error) toast(error.message); else reload(); };
+  const t = together(couple.together_since || couple.anniversary, today);
+  return (
+    <>
+      <h3 className="us-sh-t">Our dates 💛</h3>
+      <p className="us-sh-s">either of you can change these</p>
+      <div className="us-sr"><span className="k">together since</span><DateField className="df-small" value={couple.together_since || ""} clearable placeholder="add" ariaLabel="together since" onChange={(k) => saveCouple({ together_since: k || null })} /></div>
+      <div className="us-sr"><span className="k">anniversary<small>marked every month on the calendar; the yearly one gets its name</small></span><DateField className="df-small" value={couple.anniversary || ""} clearable placeholder="add" ariaLabel="anniversary" onChange={(k) => saveCouple({ anniversary: k || null })} /></div>
+      {t && !t.future && <>
+        <div className="us-gt" style={{ marginTop: 16 }}>coming up</div>
+        {t.soon.map((s) => <div className="us-soon" key={s.what}><span>{s.what}</span><span>{s.on} · {s.in}</span></div>)}
+      </>}
+    </>
+  );
+}
+
+function TzSheet() {
+  const { supabase, couple, reload, toast } = useDuo();
+  const [pending, setPending] = useState(null);
+  const saveCouple = async (patch) => { const { error } = await supabase.from("couples").update(patch).eq("id", couple.id); if (error) toast(error.message); else reload(); };
+  // changing the timezone re-buckets every entry's "day" (streaks, day totals, calendars) — confirm before it lands
+  function pick(v) { if (v === couple.timezone) { setPending(null); return; } if (pending !== v) { setPending(v); return; } setPending(null); saveCouple({ timezone: v }); }
+  const tzs = ["Asia/Karachi", "Asia/Dubai", "Asia/Kolkata", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
+  return (
+    <>
+      <h3 className="us-sh-t">What "today" means 🕰</h3>
+      <p className="us-sh-s">the day every entry lands on, for both of you</p>
+      <div className="us-sr"><span className="k">timezone</span><select className="note-input" value={pending || couple.timezone} onChange={(e) => pick(e.target.value)}>{[couple.timezone, ...tzs].filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t}>{t}</option>)}</select></div>
+      {pending && <div className="kind-msg">this moves every entry's "day" for both of you — streaks and day totals shift. <button className="link-btn" onClick={() => pick(pending)}>yes, switch to {pending}</button> · <button className="link-btn" onClick={() => setPending(null)}>keep {couple.timezone}</button></div>}
+    </>
+  );
+}
+
+function DoorSheet({ open }) {
+  const { supabase, reload, toast } = useDuo();
+  const router = useRouter();
+  const [armed, setArmed] = useState(null); // 'leave' | 'delete'
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(null), 6000); return () => clearTimeout(t); }, [armed]);
+  useEffect(() => { if (!open) setArmed(null); }, [open]);
   async function leave() {
     if (armed !== "leave") { setArmed("leave"); return; }
     const { error } = await supabase.rpc("leave_couple");
@@ -169,50 +399,22 @@ function Settings() {
     await signOutClean(supabase); router.replace("/"); router.refresh();
   }
   async function signOut() { await signOutClean(supabase); router.replace("/login"); router.refresh(); }
-  // changing the timezone re-buckets every entry's "day" (streaks, day totals, calendars) — confirm before it lands
-  function pickTz(v) { if (v === couple.timezone) return; if (tzPending !== v) { setTzPending(v); return; } setTzPending(null); saveCouple({ timezone: v }); }
-  const tzs = ["Asia/Karachi", "Asia/Dubai", "Asia/Kolkata", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
   return (
-    <section className="us-sec" id="settings">
-      <div className="us-sec-head"><div className="us-eyebrow">Settings</div><h3 className="us-sec-title">You & your Duo ⚙️</h3></div>
-      <div className="settings-card">
-        <h4>You</h4>
-        <div className="settings-row"><span className="k">name</span><input ref={nameRef} className="note-input" style={{ width: 180, marginBottom: 0 }} value={name} maxLength={24} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== me.display_name && saveProfile({ display_name: name.trim() })} /></div>
-        <div className="settings-row"><span className="k">colour</span><div className="swatch-row" style={{ margin: 0 }}>{SWATCHES.map((s) => <button key={s.key} className={"swatch" + (color === s.main ? " sel" : "")} style={{ background: s.main, width: 30, height: 30 }} onClick={() => { setColor(s.main); saveProfile({ avatar_color: s.main }); }} aria-label={s.key} />)}</div></div>
-        <div className="settings-row"><span className="k">photo</span><span style={{ display: "flex", alignItems: "center", gap: 10 }}><div className="avatar you" style={{ width: 34, height: 34 }}>{me.avatar_url ? <Photo bucket="avatars" path={me.avatar_url} /> : name.charAt(0)}</div><button className="link-btn" onClick={() => fileRef.current?.click()}>change</button><input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} /></span></div>
-        <div className="settings-row"><span className="k">theme</span><button className="link-btn" onClick={flipTheme}>{theme === "dark" ? "☀️ switch to light" : "🌙 switch to dark"}</button></div>
-        {officeReady && <div className="settings-row" id="office-switch"><span className="k">office expenses<small style={{ display: "block", fontWeight: 600, opacity: .7 }}>adds an Office page and an Office tab in ＋ — kept apart from household spending</small></span>
-          <button className={"cyc-share" + (me.office_on ? " on" : "")} style={{ margin: 0 }} aria-pressed={!!me.office_on} onClick={() => saveProfile({ office_on: !me.office_on })}>{me.office_on ? "I log office expenses " : "off "}<span className="sw" /></button></div>}
-        <div className="settings-row"><span className="k">cycle sharing</span><button className={"cyc-share" + (me.cycle_shared ? " on" : "")} style={{ margin: 0 }} onClick={() => saveProfile({ cycle_shared: !me.cycle_shared })}>{me.cycle_shared ? `sharing with ${partner?.display_name || "them"} ` : "just for me "}<span className="sw" /></button></div>
-      </div>
-      <div className="settings-card">
-        <h4>Your Duo {partner ? `· ${me.display_name} & ${partner.display_name}` : ""}</h4>
-        <div className="settings-row"><span className="k">together since</span><DateField className="df-small" value={couple.together_since || ""} clearable placeholder="add" ariaLabel="together since" onChange={(k) => saveCouple({ together_since: k || null })} /></div>
-        <div className="settings-row"><span className="k">anniversary <small style={{ display: "block", fontWeight: 600, opacity: .7 }}>marked every month on the calendar; the yearly one gets its name</small></span><DateField className="df-small" value={couple.anniversary || ""} clearable placeholder="add" ariaLabel="anniversary" onChange={(k) => saveCouple({ anniversary: k || null })} /></div>
-        <div className="settings-row" style={{ flexWrap: "wrap" }}><span className="k">timezone (what "today" means)</span><select className="note-input" style={{ width: 200, marginBottom: 0 }} value={tzPending || couple.timezone} onChange={(e) => pickTz(e.target.value)}>{[couple.timezone, ...tzs].filter((v, i, a) => a.indexOf(v) === i).map((t) => <option key={t}>{t}</option>)}</select>
-          {tzPending && <div className="kind-msg" style={{ flexBasis: "100%" }}>this moves every entry's "day" for both of you — streaks and day totals shift. <button className="link-btn" onClick={() => pickTz(tzPending)}>yes, switch to {tzPending}</button> · <button className="link-btn" onClick={() => setTzPending(null)}>keep {couple.timezone}</button></div>}
-        </div>
-        {!partner && <div className="settings-row"><span className="k">your person</span><button className="link-btn" onClick={() => router.push("/waiting")}>invite them →</button></div>}
-      </div>
-      <Categories categories={categories} />
-      <Accounts />
-      <div className="settings-card">
-        <h4>Account</h4>
-        <div className="settings-row"><span className="k">this device</span><button className="link-btn" onClick={signOut}>sign out</button></div>
-        <div className="settings-row" style={{ flexWrap: "wrap" }}><span className="k">this Duo</span><button className="link-btn" onClick={leave} style={{ color: "var(--ink-soft)" }}>{armed === "leave" ? "yes, leave 🥺" : "leave this Duo"}</button>
-          {armed === "leave" && <div className="kind-msg" style={{ flexBasis: "100%" }}>{copy.leaveWarn}</div>}</div>
-        <div className="settings-row" style={{ flexWrap: "wrap" }}><span className="k">my account</span><button className="link-btn" onClick={deleteAccount} style={{ color: "var(--ink-soft)" }}>{armed === "delete" ? "yes, delete my account" : "delete my account"}</button>
-          {armed === "delete" && <div className="kind-msg" style={{ flexBasis: "100%" }}>{copy.deleteWarn}</div>}</div>
-      </div>
-    </section>
+    <>
+      <h3 className="us-sh-t">The door 🚪</h3>
+      <p className="us-sh-s">nothing here happens by accident — leaving and deleting ask twice</p>
+      <div className="us-sr"><span className="k">this device</span><button className="link-btn" onClick={signOut}>sign out</button></div>
+      <div className="us-sr"><span className="k">this Duo</span><button className="link-btn us-q" onClick={leave}>{armed === "leave" ? "yes, leave 🥺" : "leave this Duo"}</button></div>
+      {armed === "leave" && <div className="kind-msg">{copy.leaveWarn}</div>}
+      <div className="us-sr"><span className="k">my account</span><button className="link-btn us-q" onClick={deleteAccount}>{armed === "delete" ? "yes, delete my account" : "delete my account"}</button></div>
+      {armed === "delete" && <div className="kind-msg">{copy.deleteWarn}</div>}
+    </>
   );
 }
 
 /* cards & accounts — your own "paid with" choices. Add, rename, archive; archived ones keep their name on old entries. */
 function Accounts() {
-  const { supabase, me, partner, accounts, myAccounts, accountsReady, reload, toast } = useDuo();
-  const [open, setOpen] = useState(false);
-  if (!accountsReady) return null;
+  const { supabase, me, partner, accounts, myAccounts, reload, toast } = useDuo();
   const gone = accounts.filter((a) => a.owner_id === me.id && a.archived);
   const theirs = partner ? accounts.filter((a) => a.owner_id === partner.id && !a.archived) : [];
   const write = async (q, what) => {
@@ -221,37 +423,28 @@ function Accounts() {
     await reload();
   };
   return (
-    <div className="settings-card" id="accounts">
-      <h4>Cards & accounts 💳 <button className="link-btn" style={{ marginLeft: 8 }} onClick={() => setOpen(!open)}>{open ? "done ✓" : "edit"}</button></h4>
-      <p className="tiny" style={{ margin: "0 0 10px" }}>What you pay with. These are the "paid with" choices in your ＋ sheet — only you can pick or change yours.</p>
-      {!open ? (
-        <div className="chip-row">
-          {myAccounts.map((a) => <span key={a.id} className="chip">{acctEmoji(a)} {a.name}</span>)}
-          {!myAccounts.length && <span className="tiny" style={{ margin: 0 }}>none yet — tap edit to add one</span>}
+    <div id="accounts">
+      <h3 className="us-sh-t">My cards & cash 💳</h3>
+      <p className="us-sh-s">the "paid with" choices in your ＋ sheet — only you can change yours</p>
+      {myAccounts.map((a) => (
+        <div className="us-sr us-edit" key={a.id}>
+          <span aria-hidden="true" className="us-e">{acctEmoji(a)}</span>
+          <input className="note-input" defaultValue={a.name} maxLength={24} aria-label={`name of ${a.name}`}
+            onBlur={(e) => { const v = e.target.value.trim().replace(/\s+/g, " "); if (!v) { e.target.value = a.name; return; } if (v !== a.name) write(supabase.from("accounts").update({ name: v }).eq("id", a.id), "rename it"); }} />
+          <button className="link-btn us-q" onClick={() => write(supabase.from("accounts").update({ archived: true }).eq("id", a.id), "archive it")}>archive</button>
         </div>
-      ) : (
-        <>
-          {myAccounts.map((a) => (
-            <div className="settings-row" key={a.id} style={{ gap: 6 }}>
-              <span aria-hidden="true" style={{ width: 30, textAlign: "center" }}>{acctEmoji(a)}</span>
-              <input className="note-input" style={{ flex: 1, marginBottom: 0 }} defaultValue={a.name} maxLength={24} aria-label={`name of ${a.name}`}
-                onBlur={(e) => { const v = e.target.value.trim().replace(/\s+/g, " "); if (!v) { e.target.value = a.name; return; } if (v !== a.name) write(supabase.from("accounts").update({ name: v }).eq("id", a.id), "rename it"); }} />
-              <button className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={() => write(supabase.from("accounts").update({ archived: true }).eq("id", a.id), "archive it")}>archive</button>
-            </div>
-          ))}
-          <AccountForm />
-          {gone.length > 0 && <div className="tiny">archived (old entries keep the name): {gone.map((a) => <button key={a.id} className="link-btn" onClick={() => write(supabase.from("accounts").update({ archived: false }).eq("id", a.id), "bring it back")}>{acctEmoji(a)} {a.name} ↺</button>)}</div>}
-        </>
-      )}
+      ))}
+      {!myAccounts.length && <p className="tiny">none yet — add the first one below</p>}
+      <AccountForm />
+      {gone.length > 0 && <div className="tiny">archived (old entries keep the name): {gone.map((a) => <button key={a.id} className="link-btn" onClick={() => write(supabase.from("accounts").update({ archived: false }).eq("id", a.id), "bring it back")}>{acctEmoji(a)} {a.name} ↺</button>)}</div>}
       {theirs.length > 0 && <div className="tiny">{partner.display_name}'s: {theirs.map((a) => `${acctEmoji(a)} ${a.name}`).join(" · ")}</div>}
     </div>
   );
 }
 
 /* categories — add, rename, re-emoji, archive (archived ones keep their history, just leave the chips) */
-function Categories({ categories }) {
-  const { supabase, couple, toast } = useDuo();
-  const [open, setOpen] = useState(false);
+function Categories() {
+  const { supabase, couple, categories, toast } = useDuo();
   const [name, setName] = useState(""); const [emoji, setEmoji] = useState("🌀");
   const write = async (q, what) => { const { error } = await q; if (error) toast(`couldn't ${what} — ${error.message}`); };
   const live = categories.filter((c) => !c.archived), gone = categories.filter((c) => c.archived);
@@ -261,25 +454,22 @@ function Categories({ categories }) {
     setName(""); setEmoji("🌀");
   }
   return (
-    <div className="settings-card">
-      <h4>Categories 🏷 <button className="link-btn" style={{ marginLeft: 8 }} onClick={() => setOpen(!open)}>{open ? "done ✓" : "edit"}</button></h4>
-      {!open ? <div className="chip-row">{live.map((c) => <span key={c.id} className="chip">{c.emoji} {c.name}</span>)}</div> : (
-        <>
-          {live.map((c) => (
-            <div className="settings-row" key={c.id} style={{ gap: 6 }}>
-              <input className="note-input" style={{ width: 52, marginBottom: 0, textAlign: "center" }} defaultValue={c.emoji} maxLength={4} aria-label="emoji" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.emoji) write(supabase.from("categories").update({ emoji: v }).eq("id", c.id), "change the emoji"); }} />
-              <input className="note-input" style={{ flex: 1, marginBottom: 0 }} defaultValue={c.name} maxLength={20} aria-label="name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) write(supabase.from("categories").update({ name: v }).eq("id", c.id), "rename it"); }} />
-              <button className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={() => write(supabase.from("categories").update({ archived: true }).eq("id", c.id), "archive it")}>archive</button>
-            </div>
-          ))}
-          <div className="settings-row" style={{ gap: 6 }}>
-            <input className="note-input" style={{ width: 52, marginBottom: 0, textAlign: "center" }} value={emoji} maxLength={4} aria-label="emoji for the new category" onChange={(e) => setEmoji(e.target.value)} />
-            <input className="note-input" style={{ flex: 1, marginBottom: 0 }} placeholder="new category…" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <button className="link-btn" onClick={add} disabled={!name.trim()}>add</button>
-          </div>
-          {gone.length > 0 && <div className="tiny">archived (history kept): {gone.map((c) => <button key={c.id} className="link-btn" onClick={() => write(supabase.from("categories").update({ archived: false }).eq("id", c.id), "bring it back")}>{c.emoji} {c.name} ↺</button>)}</div>}
-        </>
-      )}
+    <div id="categories">
+      <h3 className="us-sh-t">Categories 🏷</h3>
+      <p className="us-sh-s">shared by you both · archived ones keep their history</p>
+      {live.map((c) => (
+        <div className="us-sr us-edit" key={c.id}>
+          <input className="note-input us-emoji-in" defaultValue={c.emoji} maxLength={4} aria-label="emoji" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.emoji) write(supabase.from("categories").update({ emoji: v }).eq("id", c.id), "change the emoji"); }} />
+          <input className="note-input" defaultValue={c.name} maxLength={20} aria-label="name" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) write(supabase.from("categories").update({ name: v }).eq("id", c.id), "rename it"); }} />
+          <button className="link-btn us-q" onClick={() => write(supabase.from("categories").update({ archived: true }).eq("id", c.id), "archive it")}>archive</button>
+        </div>
+      ))}
+      <div className="us-sr us-edit">
+        <input className="note-input us-emoji-in" value={emoji} maxLength={4} aria-label="emoji for the new category" onChange={(e) => setEmoji(e.target.value)} />
+        <input className="note-input" placeholder="new category…" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button className="link-btn" onClick={add} disabled={!name.trim()}>add</button>
+      </div>
+      {gone.length > 0 && <div className="tiny">archived (history kept): {gone.map((c) => <button key={c.id} className="link-btn" onClick={() => write(supabase.from("categories").update({ archived: false }).eq("id", c.id), "bring it back")}>{c.emoji} {c.name} ↺</button>)}</div>}
     </div>
   );
 }

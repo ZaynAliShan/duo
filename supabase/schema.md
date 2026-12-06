@@ -25,6 +25,7 @@ Every couple is one `couples` row. Every person is one `profiles` row (created a
 | `facts` | forget-me-nots (`about_profile_id` null = Us) | either |
 | `calendar_marks` | bills, trips, birthdays… (source of countdowns), with recurrence | either |
 | `cycles` / `cycle_logs` | period starts/ends + daily logs | the logger only; partner can read only while the logger's `profiles.cycle_shared` is on |
+| `cycle_care` | "care she can see": what the partner ticked on the Her cycle fridge note (`emoji`, `care` e.g. "made you chai", `day`); one per person, day and thing | both read; only the one who did it adds or takes it back (`from_user = auth.uid()`) |
 | `recaps` | cached monthly envelope payload | either |
 | `budget_months` / `budget_lines` | the Budget plans: **one per card (cash included) per month** — the money to plan (`total`) and per pile (a category or a jar) `amount` (carries forward) + `moved` (this month's covers only); names copied so finished months still read right | both read; **nobody writes directly** — only `budget_set_total`, `budget_set_line`, `budget_cover` (each takes the card), which refuse any month but the current one; either partner may change any card's plan |
 

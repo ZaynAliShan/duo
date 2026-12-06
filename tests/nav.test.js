@@ -14,7 +14,7 @@ describe("the phone tab bar", () => {
   it("today: Today · Spending · Feed · Goals, the rest under More", () => {
     const { bar, more } = tabSlots(pagesFor());
     expect(ids(bar)).toEqual(["today", "spending", "feed", "goals"]);
-    expect(ids(more)).toEqual(["mems", "notes", "cycle", "cal", "us"]);
+    expect(ids(more)).toEqual(["scrapbook", "notes", "cycle", "cal", "us"]);
   });
   it("every page is in exactly one place", () => {
     const { bar, more } = tabSlots(pagesFor());
@@ -41,7 +41,7 @@ describe("the phone tab bar", () => {
     expect(ids(movedToMore(["today", "spending", "feed", "goals"], pages))).toEqual(["feed", "goals"]);
     expect(movedToMore(["today", "spending", "money", "office"], pages)).toEqual([]);
     // the old bar held every page: all five that left it are named
-    expect(ids(movedToMore(ids(NAV), pagesFor()))).toEqual(["mems", "notes", "cycle", "cal", "us"]);
+    expect(ids(movedToMore(ids(NAV), pagesFor()))).toEqual(["scrapbook", "notes", "cycle", "cal", "us"]);
   });
   it("lists names the way you'd say them", () => {
     expect(listOf(["Feed"])).toBe("Feed");

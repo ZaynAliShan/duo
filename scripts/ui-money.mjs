@@ -108,9 +108,9 @@ await zp.keyboard.press("Escape"); await zp.waitForTimeout(300);
 
 console.log("Zain · settings");
 await zp.goto(BASE + "/us#accounts"); await zp.waitForSelector("#accounts"); await calm(zp);
-check(await zp.locator("#accounts .chip", { hasText: CARD }).count() === 1, "Cards & accounts lists the new card");
-await zp.locator("#accounts h4 .link-btn").click();
-await zp.locator("#accounts .settings-row", { has: zp.locator(`input[aria-label="name of ${CARD}"]`) }).locator(".link-btn").click(); await zp.waitForTimeout(900);
+await zp.waitForSelector(".sheet.show #accounts"); await zp.waitForTimeout(400);
+check(await zp.locator(`#accounts input[aria-label="name of ${CARD}"]`).count() === 1, "My cards & cash (opened by /us#accounts) lists the new card");
+await zp.locator("#accounts .us-sr", { has: zp.locator(`input[aria-label="name of ${CARD}"]`) }).locator(".link-btn").click(); await zp.waitForTimeout(900);
 check(await zp.locator(`#accounts input[aria-label="name of ${CARD}"]`).count() === 0, "archiving takes it out of the list");
 check(await noSideScroll(zp), "settings has no sideways scroll at 320px");
 await zp.goto(BASE + "/feed"); await calm(zp);

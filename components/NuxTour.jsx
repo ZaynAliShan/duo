@@ -14,7 +14,7 @@ const CARDS = (p) => [
 const TAB_COACH = (p) => ({
   feed: `Everything you two log lands here — yours and ${p}'s, woven together. Tap the 💛 on their entries; it's like texting back.`,
   goals: "Jars you fill together — 100% is confetti, non-negotiable. Dreams that aren't money live in the bucket list 🌈",
-  mems: "Every moment you keep ends up on this wall. Month by month, it becomes your scrapbook 🎞",
+  scrapbook: "Every moment you keep becomes a keepsake in this book. Swipe or tap the folded corner to turn the page 📖",
   notes: "Leave a note, start a list, tick things off together. The forget-me-nots 🌸 remember what you should never have to ask twice.",
   cycle: "Her rhythm, shared with care. Duo tells you the phase and how to show up — no math, no judging, ever 🌸",
   cal: "Spending days, plans, countdowns — money-life and life-life on the same page. Tap any day for its story.",

@@ -2,7 +2,7 @@
 import { fmt } from "@/lib/format";
 import { WALLET_COLORS } from "./MoneySheets";
 
-/** A card on Budget that looks like a card (../plan-budgeting.md §0): its owner picks a design and a network on the
+/** A card on Budget that looks like a card (../docs/plans/plan-budgeting.md §0): its owner picks a design and a network on the
  *  Wallet; nothing here names a bank. The wordmark is the card's label (the part before " · "), the small line is
  *  the card's own name, and where a real card has its number this shows the month's money to plan in raised
  *  digits. Cash is a banknote. No card numbers anywhere. */

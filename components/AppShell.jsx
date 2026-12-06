@@ -133,7 +133,7 @@ export default function AppShell({ children }) {
             <div className="names">{me.display_name}{partner ? ` & ${partner.display_name}` : ""}</div>
           </div>
           {days != null && <div className="together"><b>{days.toLocaleString("en-PK")}</b> days together 💛</div>}
-          <div className="anniv">{since ? `since ${format(fromKey(since), "MMM d, yyyy")}` : <Link href="/us#settings">set your together-since date →</Link>}</div>
+          <div className="anniv">{since ? `since ${format(fromKey(since), "MMM d, yyyy")}` : <Link href="/us#dates">set your together-since date →</Link>}</div>
         </div>
       </aside>
 

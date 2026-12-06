@@ -6,6 +6,7 @@ import { acctEmoji } from "@/components/AccountForm";
 import { IncomeSheet, MoveSheet, BankSheet, CardSheet, WALLET_COLORS } from "@/components/MoneySheets";
 import StatementUpload from "@/components/StatementUpload";
 import Sheet from "@/components/Sheet";
+import CountUp from "@/components/CountUp";
 import EntryEditSheet from "@/components/EntryEditSheet";
 import OfficeEditSheet from "@/components/OfficeEditSheet";
 import { fetchMoney, fetchLatest, fetchCardRows, trackedOf } from "@/lib/queries/money";
@@ -133,33 +134,38 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
     underRef.current?.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 160, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" });
   }, [front.id]);
 
+  /* arriving: for the first moments on the page the cards fan out of the front one like a deck, the numbers count up
+     and the rest rises in (CSS .acc-arrive). Then the class goes, so tapping a card never replays any of it. */
+  const [arriving, setArriving] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setArriving(false), 2200); return () => clearTimeout(t); }, []);
+
   const W = Math.max(flow.inc, flow.out) || 1;
   const mName = format(fromKey(month + "-01"), "MMMM");
   const expectedOn = (a, day) => balanceOf(a, d, { asOf: day })?.amount ?? null;
 
   return (
-    <div className="acc-page">
+    <div className={"acc-page" + (arriving ? " acc-arrive" : "")}>
       <Title title={title} canRename={iOwn && owners.length === 1} />
       <LoadError error={error} onRetry={refresh} what="the latest" />
       {!iOwn && owners.length === 1 && <div className="of-whose">{nameOf(owners[0])} keeps these up to date — you can see everything 💛</div>}
-      <div className="acc-sum"><span className="k">about, across {own.length} {own.length === 1 ? "account" : "accounts"}</span><span className="v"><i>Rs</i>{Math.round(total).toLocaleString("en-PK")}</span></div>
-      {office.length > 0 && <div className="acc-sum acc-office"><span className="k" title={office.map((a) => a.name).join(", ")}>🏢 office money, kept apart</span><span className="v"><i>Rs</i>{Math.round(officeTotal).toLocaleString("en-PK")}</span></div>}
+      <div className="acc-sum"><span className="k">about, across {own.length} {own.length === 1 ? "account" : "accounts"}</span><span className="v"><i>Rs</i><CountUp n={total} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1000} /></span></div>
+      {office.length > 0 && <div className="acc-sum acc-office"><span className="k" title={office.map((a) => a.name).join(", ")}>🏢 office money, kept apart</span><span className="v"><i>Rs</i><CountUp n={officeTotal} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1000} /></span></div>}
       {due.length > 0 && <div className="acc-remind" role="status">🧾 <span><b>Balance check time.</b> {due.length === 1 ? `${due[0].name}: add a statement` : "Tap an account 🧾 and add a statement"}, or type what the bank says.</span></div>}
 
       <div className="wallet" role="list" aria-label="your accounts — tap one to bring it to the front">
-        {order.map((a) => {
+        {order.map((a, idx) => {
           const ab = bals[a.id], isFront = a.id === front.id, isDue = a.owner_id === me.id && checkDue(ab?.start, today);
           return (
             <div key={a.id} role="listitem" ref={(el) => { cardRefs.current[a.id] = el; }}
               className={"wcard" + (isFront ? " front" : "") + (a.design && a.design !== "plain" ? " w-" + a.design : "")}
-              style={{ "--c": colorOf(a, tracked) }} aria-current={isFront || undefined}>
+              style={{ "--c": colorOf(a, tracked), "--k": order.length - 1 - idx }} aria-current={isFront || undefined}>
               <button type="button" className="wc-hit" onClick={() => bring(a.id)}
                 aria-label={`${a.name}: about ${ab ? fmt(ab.amount) : "no balance yet"}${isFront ? "" : " — bring it to the front"}`} />
               {/* the card's own look (its design, chosen on "this card ✎", the same one Budget's card uses) */}
               {a.design === "silver" ? <span className="wc-deco" aria-hidden="true"><i /><i /></span> : a.design === "teal" || a.design === "blue" ? <span className="wc-deco" aria-hidden="true" /> : null}
               <div className="wc-h"><span className="wc-nm">{acctEmoji(a)} {a.name}</span>
                 <span className="wc-rt"><span className="wc-amt">{isDue ? "🧾 " : ""}{ab ? fmt(ab.amount) : "—"}</span><span className="wc-lbl">{a.label || ""}</span></span></div>
-              <div className="wc-big"><i>about</i>{ab ? fmt(ab.amount) : "—"}</div>
+              <div className="wc-big"><i>about</i>{ab ? <CountUp n={ab.amount} f={(x) => fmt(Math.round(x))} delay={150} /> : "—"}</div>
               <div className="wc-wk">{ab ? <>bank said {officeFmt(ab.start.amount)} on {shortDay(ab.start.on)}{ab.items.length ? ` · ${ab.since < 0 ? "−" : "+"}${officeFmt(Math.abs(ab.since))} since` : ""}</> : "no starting balance yet"}</div>
               {isFront && lines && <Latest lines={lines[a.id] || []} today={today} onLine={(l) => setSheet({ kind: "line", line: l })} onAll={() => setSheet({ kind: "all", acct: a })} />}
             </div>
@@ -234,7 +240,7 @@ function RemoveCheck({ st }) {
 
 /* ── the latest 3 on a card (Zain, 5 Dec) ─────────────────────────────────────────────────────────────────────
    Newest on top, always (lib/latest.js). Each line is a piece of smoky glass on the card: his settings from
-   ../duo-wallet-smoky.html — darkness 25%, frost 40px, shine 42%, glow 40% (CSS: .wl-face, .wl). */
+   ../mockups/wallet/duo-wallet-smoky.html — darkness 25%, frost 40px, shine 42%, glow 40% (CSS: .wl-face, .wl). */
 
 const dayWord = (k, today) => (k === today ? "today" : k === shiftDay(today, -1) ? "yesterday" : shortDay(k));
 const signed = (l) => (l.dir === "in" ? "+" : "−") + officeFmt(l.amount);
@@ -271,7 +277,7 @@ function Latest({ lines, today, onLine, onAll }) {
   );
 }
 
-/** Tap a line: version A of ../duo-wallet-line-popup-options.html (Zain, 5 Dec) — icon, name and amount; one sentence
+/** Tap a line: version A of ../mockups/wallet/duo-wallet-line-popup-options.html (Zain, 5 Dec) — icon, name and amount; one sentence
  *  (where it went, which day) with what it counts as; a two-step track "✎ logged → 🧾 on the statement";
  *  one coloured button (edit — only on your own lines) and "done". */
 function LineSheet({ line: l, acct, today, onClose, onEdit }) {

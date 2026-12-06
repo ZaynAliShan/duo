@@ -15,6 +15,9 @@ import { toPosts, byDay, storiesOf, storyQueue, todayCounts, keepSeen } from "@/
 const PAGE = 100;
 const SEEN_KEY = "duo-feed-seen-v1"; // the story moments this phone has watched — only for the rings, never synced
 const ICON = { morning: "🌤", day: "☀️", evening: "🌇", night: "🌙" };
+// the last feed this tab showed: coming back to Our feed paints it at once (no placeholder, no fade-in), and the live
+// copy replaces it a moment later. Only ever this couple's, only in memory.
+let LAST = null;
 
 /** Our feed — A1 · classic golden hour, with a little sky (duo-feed-golden-sky.html).
  *  A faint sky behind the top that follows the time of day (the same four parts as Today), story circles for today's
@@ -22,7 +25,12 @@ const ICON = { morning: "🌤", day: "☀️", evening: "🌇", night: "🌙" };
 export default function FeedPage() {
   const { supabase, couple, me, partner, tz } = useDuo();
   const [limit, setLimit] = useState(PAGE);
-  const [data, refresh, error] = useLive(["entries", "hearts"], () => (couple ? fetchFeed(supabase, couple.id, { limit }) : { entries: [], heartsBy: {}, hasMore: false }), [limit]);
+  const [live, refresh, error] = useLive(["entries", "hearts"], () => (couple ? fetchFeed(supabase, couple.id, { limit }) : { entries: [], heartsBy: {}, hasMore: false }), [limit]);
+  const data = live || (couple && LAST?.coupleId === couple.id ? LAST.data : null);
+  useEffect(() => { if (live && couple) LAST = { coupleId: couple.id, data: live }; }, [live, couple?.id]);
+  // the very first load: the placeholder only shows if it takes a moment — a quick load just appears
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 250); return () => clearTimeout(t); }, []);
   const [editing, setEditing] = useState(null);
 
   // which part of the day it is, in the couple's timezone; "?sky=night" overrides it (as on Today)
@@ -33,21 +41,22 @@ export default function FeedPage() {
     set(); const t = setInterval(set, 5 * 60 * 1000); return () => clearInterval(t);
   }, [tz]);
 
-  // the first time the posts arrive they rise in, one after another; after that nothing replays
-  const [enter, setEnter] = useState(false);
-  const entered = useRef(false);
+  // the first time the posts arrive they rise in, one after another; after that nothing replays. The class is on from
+  // the very render the posts first appear in (not set in an effect a frame later, which made them show, vanish, rise)
+  const [entered, setEntered] = useState(() => !!data); // coming back to a feed we already have: no fade-in
+  const enter = !!data && !entered;
   useEffect(() => {
-    if (!data || entered.current) return;
-    entered.current = true; setEnter(true);
-    const t = setTimeout(() => setEnter(false), 1400); return () => clearTimeout(t);
-  }, [data]);
+    if (!data || entered) return;
+    const t = setTimeout(() => setEntered(true), 1400); return () => clearTimeout(t);
+  }, [!!data, entered]);
 
   // a new post: yours (you just added it) scrolls into view; theirs does too when you're near the top —
   // further down you get a small "↑ Hamna just posted" instead of the page moving under you
   const seenIds = useRef(new Set()); const [fresh, setFresh] = useState(null); const [pill, setPill] = useState(null);
   const grew = useRef(false);
   useEffect(() => {
-    if (!data) return;
+    if (!live) return; // only the live copy counts — the remembered one is just for painting
+    const data = live;
     const ids = data.entries.map((e) => e.id);
     // a "load more" adds many unseen ids at once — that's paging, not a fresh post; don't scroll
     if (seenIds.current.size && !grew.current) {
@@ -60,7 +69,7 @@ export default function FeedPage() {
     }
     grew.current = false;
     ids.forEach((id) => seenIds.current.add(id));
-  }, [data]);
+  }, [live]);
   useEffect(() => {
     if (!pill) return;
     const onScroll = () => { if (window.scrollY < 200) setPill(null); };
@@ -92,9 +101,9 @@ export default function FeedPage() {
 
   return (
     <div className={"fd" + (enter ? " fd-enter" : "")} data-sky={tod || "day"}>
-      <h2 className="pane-title fd-title"><span className="fd-sun" aria-hidden="true" />our feed</h2>
+      <h2 className="pane-title fd-title">our feed</h2>
       <LoadError error={error} onRetry={refresh} what="the feed" />
-      {!data ? <Skeleton /> : (
+      {!data ? (slow ? <Skeleton /> : null) : (
         <>
           <div className="fd-top">
             {people.map((p) => {

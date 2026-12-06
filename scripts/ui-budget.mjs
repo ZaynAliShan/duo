@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Budget 🫙 — one plan per card, cash included (../plan-budgeting.md §0). Signs in as the seeded couple and plans
+/** Budget 🫙 — one plan per card, cash included (../docs/plans/plan-budgeting.md §0). Signs in as the seeded couple and plans
  *  the way two people would: the first card you see, the money to plan for one card, a jar on it (counting only
  *  what that card paid), switching cards, the card remembered, the partner seeing it live, a finished month that
  *  can't change, tagging an expense that had no card, big amounts that never wrap, typing on a laptop, sizes from a

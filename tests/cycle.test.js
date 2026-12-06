@@ -34,3 +34,42 @@ describe("cycle model", () => {
     const n = nextOvulation(parseKey("2026-07-19"), m); expect(n > parseKey("2026-07-19")).toBe(true);
   });
 });
+
+import { seasonView, SEASONS, PHASES } from "../lib/cycle.js";
+describe("seasonView — the Her cycle window", () => {
+  // starts 3 Apr … 28 Jun → avg 29 days, period 5; next due 27 Jul; ovulation on day 16
+  const m = buildModel(cycles);
+  const at = (k) => seasonView(parseKey(k), m);
+  it("period → winter, spring next", () => {
+    const v = at("2026-06-29"); // day 2
+    expect(v.scene).toBe("period"); expect(v.day).toBe(2); expect(v.next).toEqual({ phase: "follicular", in: 4 });
+    expect(SEASONS[v.phase].season).toBe("winter");
+  });
+  it("follicular → summer (ovulation) next", () => {
+    const v = at("2026-07-06"); // day 9
+    expect(v.phase).toBe("follicular"); expect(v.next).toEqual({ phase: "ovulation", in: 7 });
+  });
+  it("ovulation day → autumn tomorrow", () => {
+    const v = at("2026-07-13"); expect(v.phase).toBe("ovulation"); expect(v.day).toBe(16); expect(v.next).toEqual({ phase: "luteal", in: 1 });
+  });
+  it("luteal → winter (period) in toNext days", () => {
+    const v = at("2026-07-21"); expect(v.phase).toBe("luteal"); expect(v.next).toEqual({ phase: "period", in: 6 }); expect(v.toNext).toBe(6);
+  });
+  it("due today and late: dusk scene, still autumn, counting from the last logged start", () => {
+    const due = at("2026-07-27"); expect(due.scene).toBe("late"); expect(due.late).toBe(0); expect(due.day).toBe(30); expect(due.pos).toBe(1);
+    const late = at("2026-07-30"); expect(late.late).toBe(3); expect(late.phase).toBe("luteal"); expect(late.next).toBeNull();
+  });
+  it("ribbon parts add up to the cycle and the pin moves along it", () => {
+    const v = at("2026-07-06");
+    expect(v.parts.reduce((s, [, n]) => s + n, 0)).toBe(29);
+    expect(v.parts.map(([p]) => p)).toEqual(["period", "follicular", "ovulation", "luteal"]);
+    expect(v.pos).toBeGreaterThan(0.25); expect(v.pos).toBeLessThan(0.35);
+  });
+  it("paused / no logs → null", () => {
+    expect(at("2026-12-01")).toBeNull();
+    expect(seasonView(parseKey("2026-07-01"), buildModel([]))).toBeNull();
+  });
+  it("every care idea she can see has a short phrase", () => {
+    for (const p of Object.values(PHASES)) for (const c of p.care) if (c.did) expect(c.did.length).toBeLessThanOrEqual(40);
+  });
+});

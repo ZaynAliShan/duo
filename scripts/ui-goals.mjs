@@ -59,6 +59,10 @@ for (const [email, who, sizes] of [["a@duo.test", "zain", [[390, 844, true], [12
 
     await p.click("#hubJarsCard"); await p.waitForSelector(".gl-jarcard"); await p.waitForTimeout(400);
     check(await p.locator(".gl-jarcard").count() > 0, "Saving jars opens");
+    const jarWraps = await p.locator(".gl-fact, .gl-seg .contrib, .gl-amt b").evaluateAll((els) => els.filter((e) => e.getClientRects().length > 1 || e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 60).length);
+    check(jarWraps === 0, "on a jar card the amount, the two facts and every quick button stay on one line");
+    const segRows = await p.locator(".gl-jarcard").first().locator(".gl-seg .contrib").evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+    check(segRows <= 1, "the quick amounts sit in one row");
     check(await noSideScroll(p), "…nothing scrolls sideways there either");
     await p.screenshot({ path: `${OUT}/${who}_${w}_jars.png`, fullPage: true });
     const first = p.locator(".gl-jarcard").first();

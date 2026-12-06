@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { acctEmoji } from "@/components/AccountForm";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
+import CountUp from "@/components/CountUp";
 import DateField from "@/components/DateField";
 import { fetchGoals } from "@/lib/queries/goals";
 import { fmt, parseAmount } from "@/lib/format";
@@ -59,7 +60,7 @@ export default function GoalsPage() {
           <p className="pane-sub">Fill them together. 100% is worth confetti.</p>
           {!jars.length && <div className="scrap-empty">{copy.jarsEmpty}</div>}
           <div className="gl-jars">
-            {jars.map((g) => <JarCard key={g.id} g={g} onAdd={(amount) => setContrib({ g, amount })} onEdit={() => setEditGoal(g)} onHistory={() => { setHistId(g.id); setView("history"); }} />)}
+            {jars.map((g, i) => <JarCard key={g.id} i={i} g={g} onAdd={(amount) => setContrib({ g, amount })} onEdit={() => setEditGoal(g)} onHistory={() => { setHistId(g.id); setView("history"); }} />)}
           </div>
           <div className="gl-center"><button className="gl-new" onClick={() => setEditGoal(null)}>＋ start a new jar</button></div>
         </div>
@@ -84,7 +85,7 @@ function Ring({ segs, size = 112, stroke = 12, track, children, className = "" }
     <span className={"gl-ring " + className} style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <circle cx="50" cy="50" r={r} fill="none" stroke={track} strokeWidth={stroke} />
-        {segs.map((s, i) => { const len = Math.max(0, s.frac * C - (segs.length > 1 ? 2.5 : 0)); const el = <circle key={i} cx="50" cy="50" r={r} fill="none" stroke={deep(s.color)} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${len} ${C}`} strokeDashoffset={-off} />; off += s.frac * C; return el; })}
+        {segs.map((s, i) => { const len = Math.max(0, s.frac * C - (segs.length > 1 ? 2.5 : 0)); const el = <circle key={i} className="gl-arc" style={{ animationDelay: 150 + i * 160 + "ms" }} cx="50" cy="50" r={r} fill="none" stroke={deep(s.color)} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${len} ${C}`} strokeDashoffset={-off} />; off += s.frac * C; return el; })}
       </svg>
       <span className="ctr">{children}</span>
     </span>
@@ -93,16 +94,17 @@ function Ring({ segs, size = 112, stroke = 12, track, children, className = "" }
 /** the jar colours are pastels; arcs and bars use a slightly deeper version so they read on cream */
 const deep = (c) => `color-mix(in srgb, ${c} 86%, #4A3527)`;
 
-/** A glass jar with the jar's colour in it, up to how full it is; `wave` makes the top move gently. */
-function JarArt({ g, wave }) {
+/** A glass jar with the jar's colour in it, up to how full it is; `wave` makes the top move gently. The liquid is drawn
+ *  full and pushed down by how empty the jar is, so it rises in when the page opens and rises again when money goes in. */
+function JarArt({ g, wave, delay = 0 }) {
   const id = useId().replace(/:/g, "");
-  const y = 152 - 110 * Math.min(100, g.pct) / 100;
+  const empty = 110 * (1 - Math.min(100, Math.max(0, g.pct)) / 100), y = 42;
   const body = "M22 36 h76 q8 0 8 10 v96 q0 16 -16 16 h-60 q-16 0 -16 -16 v-96 q0 -10 8 -10z";
   return (
     <svg className="gl-jar" viewBox="0 0 120 165" aria-hidden="true">
       <defs><clipPath id={id}><path d={body} /></clipPath></defs>
       <path d={body} className="glass" />
-      <g clipPath={`url(#${id})`}><g className={wave ? "gl-wave" : ""}><path d={`M-20 ${y} q10 -5 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 v130 h-160z`} fill={g.color} /></g></g>
+      <g clipPath={`url(#${id})`}><g className="gl-fill" style={{ transform: `translateY(${empty}px)`, animationDelay: delay + "ms" }}><g className={wave ? "gl-wave" : ""}><path d={`M-20 ${y} q10 -5 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0 v130 h-160z`} fill={g.color} /></g></g></g>
       <path d={body} fill="none" className="rim" strokeWidth="2" />
       <path d="M24 52 v80" stroke="rgba(255,255,255,.7)" strokeWidth="4" strokeLinecap="round" />
       <rect x="30" y="20" width="60" height="18" rx="5" fill="#C9A070" /><rect x="30" y="20" width="60" height="5" rx="2" fill="#E0BE8E" />
@@ -120,6 +122,8 @@ function Chip({ g }) {
   const s = jarStatus(g);
   return <span className={"gl-chip " + s.kind}>{s.label}</span>;
 }
+
+const money = (x) => fmt(Math.round(x));
 
 /** you · 67,000 ▬▬▬▬▬▬ Hamna · 73,500 — always you first, in your colour. */
 function Split({ by, big }) {
@@ -148,30 +152,30 @@ function Hub({ d, go }) {
       <h2 className="pane-title">Our goals 🎯</h2>
       <p className="pane-sub">Everything you two are dreaming toward — the money and the magic.</p>
 
-      <section className="gl-hero" aria-label="In the jars">
+      <section className="gl-hero gl-in" aria-label="In the jars">
         <div className="gl-hero-top">
-          <Ring segs={ringSegments(jars)} track="rgba(255,255,255,.6)"><b>{pct}%</b><small>of {kRs(target)}</small></Ring>
+          <Ring segs={ringSegments(jars)} track="rgba(255,255,255,.6)"><b><CountUp n={pct} delay={150} />%</b><small>of {kRs(target)}</small></Ring>
           <div className="gl-hero-num">
             <div className="lbl">In the jars</div>
-            <div className="v">{fmt(saved)}</div>
+            <div className="v"><CountUp n={saved} f={money} delay={150} /></div>
           </div>
-          <ul className="gl-legend">{jars.map((g) => <li key={g.id}><i style={{ background: deep(g.color) }} /><span>{g.name}</span><b>{g.pct}%</b></li>)}</ul>
+          <ul className="gl-legend">{jars.map((g, i) => <li key={g.id} className="gl-in" style={{ "--i": i + 2 }}><i style={{ background: deep(g.color) }} /><span>{g.name}</span><b>{g.pct}%</b></li>)}</ul>
         </div>
         <div className="gl-hero-side">
           <Split by={sharesBy(contribs)} big />
-          <div className="gl-month"><span aria-hidden="true">✨</span>{month.count
+          <div className="gl-month gl-in" style={{ "--i": 4 }}><span aria-hidden="true">✨</span>{month.count
             ? <span>this month you two added <b>{fmt(month.amount)}</b> · {month.count} {month.count === 1 ? "time" : "times"}</span>
             : <span>nothing in the jars yet this month — even a little counts 💛</span>}</div>
         </div>
       </section>
 
       <div className="gl-hub-grid">
-        <section className="gl-card" id="hubJarsCard" role="button" tabIndex={0} onClick={() => go("jars")} onKeyDown={(e) => e.key === "Enter" && go("jars")}>
+        <section className="gl-card gl-in" style={{ "--i": 2 }} id="hubJarsCard" role="button" tabIndex={0} onClick={() => go("jars")} onKeyDown={(e) => e.key === "Enter" && go("jars")}>
           <header className="gl-card-h"><h3>Saving jars 🫙</h3><small>{jars.length} {jars.length === 1 ? "jar" : "jars"}</small><span className="gl-see">see all →</span></header>
           {!jars.length ? <div className="gl-empty">{copy.jarsEmpty}</div> : (
-            <div className="gl-tiles">{jars.map((g) => (
-              <div className="gl-tile" key={g.id} style={{ "--gc": g.color }}>
-                <div className="gl-tile-top"><JarArt g={g} /><span className="p">{g.pct}%</span></div>
+            <div className="gl-tiles">{jars.map((g, i) => (
+              <div className="gl-tile gl-in" key={g.id} style={{ "--gc": g.color, "--i": i + 3 }}>
+                <div className="gl-tile-top"><JarArt g={g} delay={300 + i * 120} /><span className="p"><CountUp n={g.pct} delay={300 + i * 120} />%</span></div>
                 <div className="nm">{g.emoji} {g.name}</div>
                 <Chip g={g} />
                 <div className="amt">{kRs(g.saved)} <span>of {kRs(g.target)}</span></div>
@@ -181,14 +185,14 @@ function Hub({ d, go }) {
           )}
         </section>
 
-        <section className="gl-card" id="hubBucketCard" role="button" tabIndex={0} onClick={() => go("bucket")} onKeyDown={(e) => e.key === "Enter" && go("bucket")}>
+        <section className="gl-card gl-in" style={{ "--i": 3 }} id="hubBucketCard" role="button" tabIndex={0} onClick={() => go("bucket")} onKeyDown={(e) => e.key === "Enter" && go("bucket")}>
           <header className="gl-card-h"><h3>Bucket list 🌈</h3><small>{done} of {bucket.length} done</small><span className="gl-see">open →</span></header>
           {!bucket.length ? <div className="gl-empty">{copy.bucketEmpty}</div> : <>
             {line.next ? (
-              <div className="gl-next"><Postcard it={line.next} i={bucket.indexOf(line.next)} size={72} /><span><small>next dream</small><b>{line.next.title}</b><AddedBy uid={line.next.added_by} /></span></div>
+              <div className="gl-next gl-in" style={{ "--i": 4 }}><Postcard it={line.next} i={bucket.indexOf(line.next)} size={72} /><span><small>next dream</small><b>{line.next.title}</b><AddedBy uid={line.next.added_by} /></span></div>
             ) : <div className="gl-next all"><span aria-hidden="true">🌈</span><span><b>every dream ticked off</b><small>time to dream bigger</small></span></div>}
             <div className="gl-tl" aria-hidden="true">{line.dots.map((b, i) => (
-              <span key={b.id} className="gl-tl-i">{i > 0 && <span className={"ln" + (b.done_at && line.dots[i - 1].done_at ? " done" : "")} />}<span className={"dot" + (b.done_at ? " done" : "")}>{b.done_at ? "✓" : b.emoji}</span></span>
+              <span key={b.id} className="gl-tl-i" style={{ "--i": i }}>{i > 0 && <span className={"ln" + (b.done_at && line.dots[i - 1].done_at ? " done" : "")} />}<span className={"dot" + (b.done_at ? " done" : "")}>{b.done_at ? "✓" : b.emoji}</span></span>
             ))}{line.more > 0 && <span className="gl-tl-more">+{line.more}</span>}</div>
             <div className="gl-tl-k">{done ? `${done} done together` : "none ticked yet"} · {bucket.length - done} still waiting ✨</div>
           </>}
@@ -204,33 +208,39 @@ function AddedBy({ uid }) {
 
 /* ───────── Saving jars ───────── */
 
-function JarCard({ g, onAdd, onEdit, onHistory }) {
+function JarCard({ g, i = 0, onAdd, onEdit, onHistory }) {
   const { me, nameOf } = useDuo();
   const left = Math.max(0, g.target - g.saved), full = g.pct >= 100, by = fullBy(g);
   const last = g.hist.slice(0, 3);
   return (
-    <article className="gl-jarcard" style={{ "--gc": g.color }}>
+    <article className="gl-jarcard gl-in" style={{ "--gc": g.color, "--i": i }}>
       <div className="gl-jc-top">
-        <JarArt g={g} wave />
+        <JarArt g={g} wave delay={250 + i * 120} />
         <div className="gl-jc-name">
           <h3>{g.name} {g.emoji}</h3>
           <div className="by">{g.target_date ? "by " + format(new Date(g.target_date + "T12:00"), "d MMM yyyy") : "no date — whenever"}</div>
           <Chip g={g} />
         </div>
-        <Ring segs={[{ frac: g.pct / 100, color: g.color }]} size={62} stroke={13} track="var(--chip)" className="sm"><b>{g.pct}%</b></Ring>
+        <Ring segs={[{ frac: g.pct / 100, color: g.color }]} size={62} stroke={13} track="var(--chip)" className="sm"><b><CountUp n={g.pct} delay={250 + i * 120} />%</b></Ring>
       </div>
-      <div className="gl-stats">
-        <div><small>saved</small><b><Amt n={g.saved} /></b></div>
-        <div><small>to go</small><b>{full ? "—" : <Amt n={left} />}</b></div>
-        <div><small>at this pace</small><b className={jarStatus(g).kind === "slow" ? "slow" : ""}>{full ? "full 🎉" : by || "—"}</b></div>
+      <div className="gl-money">
+        <div className="gl-amt"><b>{fmt(g.saved)}</b><span>of {fmt(g.target)}</span></div>
+        {!full && (
+          <div className="gl-facts">
+            <span className="gl-fact"><i aria-hidden="true">🎯</i><b>{fmt(left)}</b> to go</span>
+            {by && <span className={"gl-fact" + (jarStatus(g).kind === "slow" ? " slow" : "")}><i aria-hidden="true">⏳</i>full <b>{by}</b> at this pace</span>}
+          </div>
+        )}
       </div>
-      <p className="gl-pace">{full ? copy.goalDone : paceLine({ saved: g.saved, target: g.target, target_date: g.target_date })}</p>
-      <Split by={sharesBy(g.hist)} />
+      <p className="gl-pace">{full ? copy.goalDone : paceLine({ saved: g.saved, target: g.target, target_date: g.target_date, created_at: g.created_at })}</p>
+      <div className="gl-gave"><small>who put in what</small><Split by={sharesBy(g.hist)} /></div>
       {!full && (
-        <div className="gl-quick">
-          {[1000, 5000, 10000].map((a) => <button key={a} className="contrib" onClick={() => onAdd(a)}>+ {kRs(a)}</button>)}
-          {left > 0 && left <= 2000000 && <button className="contrib" onClick={() => onAdd(left)}>fill it 🎉</button>}
-          <button className="contrib other" onClick={() => onAdd(null)}>other…</button>
+        <div className="gl-add">
+          <div className="gl-seg" role="group" aria-label="quick amounts">
+            {[1000, 5000, 10000].map((a) => <button key={a} className="contrib" onClick={() => onAdd(a)}>+{kRs(a)}</button>)}
+            {left > 0 && left <= 2000000 && <button className="contrib fill" onClick={() => onAdd(left)}>fill it 🎉</button>}
+          </div>
+          <button className="contrib other" onClick={() => onAdd(null)}>＋ Add to the jar</button>
         </div>
       )}
       <div className="gl-hist">
@@ -244,9 +254,6 @@ function JarCard({ g, onAdd, onEdit, onHistory }) {
     </article>
   );
 }
-
-/** Rs 215,500 on a wide screen, Rs 215.5k on a phone — so the three numbers on a jar never get cut off. */
-const Amt = ({ n }) => <><span className="gl-full">{fmt(n)}</span><span className="gl-short">Rs {kRs(n)}</span></>;
 
 /* ───────── Bucket list ───────── */
 
@@ -262,8 +269,8 @@ function BucketPage({ bucket, back, tick, onEdit, addRow }) {
       <div className="gl-bucket">
         <section>
           <h4 className="gl-sec">still to do · {todo.length}</h4>
-          {todo.map((b) => (
-            <div className="gl-dream" key={b.id}>
+          {todo.map((b, i) => (
+            <div className="gl-dream gl-in" key={b.id} style={{ "--i": i }}>
               <button className="gl-dream-main" onClick={() => tick(b)} aria-label={`tick off: ${b.title}`}>
                 <Postcard it={b} i={idx(b)} size={76} />
                 <span className="t"><b>{b.title}</b><AddedBy uid={b.added_by} /></span>
@@ -278,8 +285,8 @@ function BucketPage({ bucket, back, tick, onEdit, addRow }) {
         <section>
           <h4 className="gl-sec">done together · {done.length}</h4>
           {!done.length ? <div className="gl-empty">the first one will be special 💛</div> : (
-            <div className="gl-done">{done.map((b) => (
-              <div className="gl-done-i" key={b.id}>
+            <div className="gl-done">{done.map((b, i) => (
+              <div className="gl-done-i gl-in" key={b.id} style={{ "--i": i + 1 }}>
                 <button onClick={() => tick(b)} aria-label={`undo: ${b.title}`}><Postcard it={b} i={idx(b)} size={58} /><span><b>{b.title}</b><small>{format(new Date(b.done_at), "d MMM yyyy")} · tap to undo</small></span></button>
                 <button className="gl-edit" onClick={() => onEdit(b)} aria-label="Edit dream">✏️</button>
               </div>
