@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useDuo } from "@/components/DuoProvider";
 import { copy } from "@/lib/copy";
+import { inviteMessage } from "@/lib/invite-text";
 import { signOutClean } from "@/lib/session";
 import { readInvite, clearInviteCookie, inviteCodeFrom } from "@/lib/invite-cookie";
 
@@ -34,12 +35,13 @@ export default function Waiting() {
 
   async function share() {
     // the link goes in `url` only: most apps add it after the text, so in the text too it showed twice
-    const text = `${me?.display_name || "I"} invited you to Duo 💛 — a little world for two.`;
+    const text = inviteMessage(me?.display_name, link, { withLink: false });
     if (navigator.share) { try { await navigator.share({ title: "Duo 💛", text, url: link }); } catch {} }
-    else copyLink();
+    else copyInvite();
   }
-  async function copyLink() {
-    try { await navigator.clipboard.writeText(link); toast("link copied 💛"); } catch { toast(link); }
+  async function copyInvite() {
+    // the whole warm message with the link in it, ready to paste on WhatsApp
+    try { await navigator.clipboard.writeText(inviteMessage(me?.display_name, link)); toast("invite copied — paste it to them on WhatsApp 💛"); } catch { toast(link); }
   }
   async function fresh() {
     setBusy(true);
@@ -96,7 +98,7 @@ export default function Waiting() {
         <div className="row" style={{ marginTop: 14 }}>
           <button className="save-btn" onClick={share} disabled={!code}>Share the invite 💌</button>
         </div>
-        <button className="ghost-btn" onClick={copyLink} disabled={!code}>copy invite link</button>
+        <button className="ghost-btn" onClick={copyInvite} disabled={!code}>copy invite</button>
         <button className="ghost-btn" onClick={() => router.push("/today")}>start logging meanwhile →</button>
         <div className="tiny">
           <button className="link-btn" onClick={fresh} disabled={busy}>new code</button> ·

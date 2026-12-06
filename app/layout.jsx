@@ -1,9 +1,19 @@
 import "./globals.css";
 import "./app-extra.css";
 
+// what WhatsApp, iMessage etc. show for a shared link: a title, a line and the picture in public/og.png (Zain, 7 Dec).
+// The picture is a plain file, so a link preview never has to sign in to fetch it.
+const SITE = process.env.NEXT_PUBLIC_APP_URL || "https://the-duo.vercel.app";
+const DESC = "A cozy little world for two: our days, our money, our plans and the small moments in between.";
 export const metadata = {
+  metadataBase: new URL(SITE),
   title: "Duo 💛",
-  description: "A cozy little world for two — spending, plans, notes and small celebrations.",
+  description: DESC,
+  openGraph: {
+    type: "website", siteName: "Duo", title: "Duo 💛 · a little world for two", description: DESC, url: "/",
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "Duo, a little world for two" }],
+  },
+  twitter: { card: "summary_large_image", title: "Duo 💛 · a little world for two", description: DESC, images: ["/og.png"] },
   manifest: "/manifest.json",
   appleWebApp: { capable: true, title: "Duo", statusBarStyle: "default" },
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },

@@ -21,3 +21,23 @@ describe("join with a code: what the box keeps (decision 11, 6 Dec)", () => {
     expect(inviteCodeFrom("sending the invitation code: ABC234DEF5")).toBe("ABC234DEF5"); // "INVITATION" has an I and an O: never a code
   });
 });
+
+import { inviteMessage } from "../lib/invite-text.js";
+describe("the invite's words (Zain, 7 Dec)", () => {
+  const link = "https://the-duo.vercel.app/join/ABC234DEF5";
+  it("says who it's from, warmly, with the link and how long it works", () => {
+    const m = inviteMessage("Zain", link);
+    expect(m).toMatch(/^💌 Zain has invited you to join our Duo/);
+    expect(m).toContain(link);
+    expect(m).toContain("48 hours");
+  });
+  it("leaves the link out for the share sheet, which adds it itself", () => {
+    expect(inviteMessage("Zain", link, { withLink: false })).not.toContain("/join/");
+  });
+  it("has a name even when none is set", () => {
+    expect(inviteMessage("  ", link)).toMatch(/^💌 Your person has invited you/);
+  });
+  it("pasted whole into 'join with a code', it still gives the code", () => {
+    expect(inviteCodeFrom(inviteMessage("Zain", link))).toBe("ABC234DEF5");
+  });
+});

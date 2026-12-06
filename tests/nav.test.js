@@ -53,8 +53,16 @@ describe("the phone tab bar", () => {
 describe("the accounts page (step 4)", () => {
   const me = { id: "z", display_name: "Zain", office_on: true }, partner = { id: "h", display_name: "Hamna" };
   const card = (owner, extra = {}) => ({ id: owner + Math.random(), owner_id: owner, kind: "card", tracked: true, archived: false, ...extra });
-  it("exists once someone keeps a balance, named for its owner, and takes the third slot", () => {
-    expect(ids(pagesFor({ me, partner, accounts: [card("z", { tracked: false })] }))).not.toContain("money");
+  it("is there from day one (a new person only has Cash), called Accounts until someone keeps a balance", () => {
+    expect(ids(pagesFor({ me, partner }))).not.toContain("money"); // code ahead of its migration: no page
+    const cash = { id: "cash", owner_id: "z", kind: "cash", tracked: false, archived: false };
+    for (const accounts of [[cash], [cash, card("z", { tracked: false })]]) {
+      const pages = pagesFor({ me, partner, accounts, budgetReady: true });
+      expect(pages.find((p) => p.id === "money").label).toBe("Accounts");
+      expect(ids(tabSlots(pages).bar)).toEqual(["today", "spending", "budget", "money"]);
+    }
+  });
+  it("is named for its owner once they keep a balance, and takes the third slot", () => {
     const pages = pagesFor({ me, partner, accounts: [card("z"), card("z", { archived: true })] });
     const money = pages.find((p) => p.id === "money");
     expect(money.label).toBe("Zain's money");
