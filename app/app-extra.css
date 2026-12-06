@@ -1828,3 +1828,16 @@ body:has(.fd[data-sky="night"]){--fd-st:#B9AEDB;--fd-sky:radial-gradient(circle 
 .sb-lb .m .h,.sb-lb .m.ag{color:var(--sb-red);}
 .sb-lb-close{position:absolute;bottom:calc(22px + env(safe-area-inset-bottom));left:0;right:0;margin:auto;width:max-content;background:none;border:0;color:#fff;font:inherit;font-size:13px;font-weight:800;opacity:.85;cursor:pointer;}
 @media (prefers-reduced-motion: reduce){.sb-book,.sb-lb.show,.sb-lb .big{animation:none;} .sbk{transition:none;}}
+
+/* frame your photo (PhotoCrop, 7 Dec): the photo under a circle; drag, pinch or slide to zoom */
+.crop-sheet .ms-title{text-align:center;}
+.crop-frame{position:relative;margin:10px auto 0;border-radius:18px;overflow:hidden;background:#2b2119;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;}
+.crop-frame:active{cursor:grabbing;}
+.crop-frame img{position:absolute;left:50%;top:50%;max-width:none;pointer-events:none;-webkit-user-drag:none;}
+.crop-ring{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(43,33,25,.55);border:2px solid rgba(255,255,255,.9);pointer-events:none;}
+.crop-hint{text-align:center;margin:10px 0 4px;}
+.crop-bad{text-align:center;margin:24px 0;}
+.crop-zoom{display:flex;align-items:center;gap:10px;max-width:260px;margin:4px auto 0;font-weight:800;color:var(--ink-soft,#8A6A55);}
+.crop-zoom input{flex:1;accent-color:#E8846C;}
+.crop-btns{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap;}
+.crop-btns .save-btn{width:auto;padding-left:22px;padding-right:22px;}

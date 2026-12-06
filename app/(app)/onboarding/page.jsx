@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDuo } from "@/components/DuoProvider";
 import { SWATCHES } from "@/lib/palette";
+import PhotoCrop from "@/components/PhotoCrop";
 import { uploadPhoto, freshPath } from "@/lib/photos";
 import { initials } from "@/lib/format";
 import Photo from "@/components/Photo";
@@ -19,6 +20,7 @@ export default function Onboarding() {
   const [step, setStep] = useState("profile"); // profile → choose → join
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cropFile, setCropFile] = useState(null); // a picked photo, waiting to be framed
   const [err, setErr] = useState("");
   const fileRef = useRef();
 
@@ -55,11 +57,15 @@ export default function Onboarding() {
     if (inv && !linked) { setCode(decodeURIComponent(inv)); setStep("join"); }
     else setStep(linked ? "done" : "choose");
   }
-  async function pickPhoto(e) {
-    const f = e.target.files?.[0]; if (!f) return;
+  // a picked photo opens the crop step first (see it, move it, zoom), then the framed square is uploaded
+  function pickPhoto(e) {
+    const f = e.target.files?.[0]; e.target.value = ""; // the same photo can be picked again
+    if (f) setCropFile(f);
+  }
+  async function saveCropped(f) {
     setBusy(true);
-    try { setPhotoPath(await uploadPhoto(supabase, "avatars", freshPath(me.id, "avatar"), f)); }
-    catch (err) { setErr(err?.message?.includes("format") ? err.message : "that photo didn't upload — try another? 💛"); }
+    try { setPhotoPath(await uploadPhoto(supabase, "avatars", freshPath(me.id, "avatar"), f)); setCropFile(null); }
+    catch (err) { setErr(err?.message?.includes("format") ? err.message : "that photo didn't upload — try another? 💛"); setCropFile(null); }
     setBusy(false);
   }
   async function startDuo() {
@@ -96,6 +102,7 @@ export default function Onboarding() {
               {photoPath ? <Photo bucket="avatars" path={photoPath} alt="" /> : initials(name)}
             </div>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} />
+            <PhotoCrop file={cropFile} busy={busy} onDone={saveCropped} onClose={() => setCropFile(null)} onAnother={() => { setCropFile(null); fileRef.current?.click(); }} />
             <h1>Make your profile 🎨</h1>
             <p>Your name, your colour, a photo if you like. Your person will see these.</p>
             <input className="note-input" placeholder="what should Duo call you?" aria-label="your name" maxLength={24} value={name} onChange={(e) => setName(e.target.value)} autoFocus />

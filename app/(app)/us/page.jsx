@@ -18,6 +18,7 @@ import { SWATCHES } from "@/lib/palette";
 import { buildRecap } from "@/lib/recap";
 import { together, keepsakes, streakLine } from "@/lib/us";
 import { fetchAll } from "@/lib/queries/all";
+import PhotoCrop from "@/components/PhotoCrop";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { signOutClean } from "@/lib/session";
 import { copy } from "@/lib/copy";
@@ -323,14 +324,21 @@ function YouSheet() {
   // a realtime `profiles` event must not wipe what's being typed right now
   useEffect(() => { if (document.activeElement !== nameRef.current) setName(me.display_name); setColor(me.avatar_color); }, [me]);
   const saveProfile = async (patch) => { const { error } = await supabase.from("profiles").update(patch).eq("id", me.id); if (error) toast(error.message); else reload(); };
-  async function pickPhoto(e) {
-    const f = e.target.files?.[0]; if (!f) return;
+  // a picked photo opens the crop step first (see it, move it, zoom), then the framed square is uploaded
+  const [cropFile, setCropFile] = useState(null), [saving, setSaving] = useState(false);
+  function pickPhoto(e) {
+    const f = e.target.files?.[0]; e.target.value = "";
+    if (f) setCropFile(f);
+  }
+  async function saveCropped(f) {
+    setSaving(true);
     try {
       // new object name each time (old URL caches can't show a stale face), then the previous file is tidied away
       const p = await uploadPhoto(supabase, "avatars", freshPath(me.id, "avatar"), f);
       await saveProfile({ avatar_url: p });
       if (me.avatar_url && me.avatar_url !== p) removeQuietly(supabase, "avatars", me.avatar_url);
     } catch (err) { toast(err?.message?.includes("format") ? err.message : "that photo didn't upload 💛"); }
+    setSaving(false); setCropFile(null);
   }
   return (
     <>
@@ -340,6 +348,7 @@ function YouSheet() {
         <button onClick={() => fileRef.current?.click()} aria-label="change your photo"><Face p={{ ...me, display_name: name || me.display_name }} cls="big" /><span>change photo</span></button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={pickPhoto} />
       </div>
+      <PhotoCrop file={cropFile} busy={saving} onDone={saveCropped} onClose={() => setCropFile(null)} onAnother={() => { setCropFile(null); fileRef.current?.click(); }} />
       <label className="us-sr"><span className="k">name</span>
         <input ref={nameRef} className="note-input" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name.trim() !== me.display_name && saveProfile({ display_name: name.trim() })} /></label>
       <div className="us-sr"><span className="k">your colour</span>
