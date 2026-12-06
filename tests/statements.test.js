@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { alfalah, scb, faysal, detectBank, cleanName } from "../lib/statements/banks.js";
 import { rowsOf, cell, isHolder } from "../lib/statements/layout.js";
-import { buildReview, payloadOf, warningsFor, patternOf, settle, bankAmount } from "../lib/statements/review.js";
+import { buildReview, payloadOf, warningsFor, patternOf, settle, bankAmount, needsCard } from "../lib/statements/review.js";
 
 /* Made-up statements in each bank's layout: names, numbers and accounts are invented for the tests. */
 const W = 4.6; // a letter's width, roughly
@@ -247,5 +247,148 @@ describe("the review", () => {
   it("warns about the wrong card or a statement already added", () => {
     expect(warningsFor(st, { acct: { ...acct, statement_format: "scb" }, bankId: "faysal", bankName: "Faysal Bank", existing: [] }).map((w) => w.kind)).toEqual(["bank"]);
     expect(warningsFor(st, { acct, bankId: "faysal", bankName: "Faysal Bank", existing: [{ account_id: "A", entered: "read", period_start: "2026-01-01", period_end: "2026-01-31" }] }).map((w) => w.kind)).toEqual(["dupe"]);
+  });
+});
+
+import { shiftDay } from "../lib/statements/review.js";
+describe("lines another statement already saved are not added again (R2's lead, 6 Dec)", () => {
+  const st = faysal.read(faysalPages());
+  const acct = { id: "A", name: "Made-up Card", kind: "card", tracked: true };
+  const vault = { id: "V", name: "Savings", kind: "card", tracked: true }, cash = { id: "C", name: "Cash", kind: "cash" };
+  const myAccounts = [acct, vault, cash];
+  const sam = st.lines.find((l) => /sam rivers/i.test(l.payee || ""));
+  const cafe = st.lines.find((l) => /green leaf/i.test(l.payee || ""));
+  const opts = { acct, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "other", accounts: myAccounts };
+  it("a transfer to your other card that its own statement saved first: no twin, a day off is fine", () => {
+    const rows = { entries: [], office: [], income: [],
+      statements: [{ id: "sv", account_id: "V", entered: "read", period_start: "2026-01-01", period_end: "2026-01-31" }],
+      moves: [{ id: "m1", kind: "transfer", from_account: "A", to_account: "V", amount: sam.amount, moved_on: shiftDay(sam.date, 1), statement_id: "sv" }] };
+    const rv = buildReview(st, { acct, rows, myAccounts });
+    expect(rv.already).toEqual([expect.objectContaining({ table: "account_moves", id: "m1", other: "V" })]);
+    expect(rv.items.some((x) => x.name === sam.payee)).toBe(false);
+    const p = payloadOf(st, rv, {}, opts);
+    expect(p.moves.filter((m) => m.kind === "transfer")).toEqual([]); // the ATM's cash_out stays
+    expect(p.matched).toEqual([]); // and the twin isn't re-linked to this statement
+  });
+  it("a move only this card's own unread side has (no statement) is still matched the usual way, not 'already'", () => {
+    const rows = { entries: [], office: [], income: [], statements: [],
+      moves: [{ id: "m2", kind: "transfer", from_account: "A", to_account: "V", amount: sam.amount, moved_on: sam.date }] };
+    const rv = buildReview(st, { acct, rows, myAccounts });
+    expect(rv.already).toEqual([]);
+    expect(rv.matched.map((m) => m.id)).toEqual(["m2"]);
+  });
+  it("an overlapping earlier statement of this card: its rows inside its period aren't added again", () => {
+    const earlier = { id: "sa", account_id: "A", entered: "read", period_start: "2025-12-15", period_end: cafe.date };
+    const row = { id: "e5", kind: "expense", account_id: "A", amount: cafe.amount + 20, day: cafe.txnDate || cafe.date, statement_id: "sa" };
+    const rv = buildReview(st, { acct, rows: { entries: [row], office: [], income: [], moves: [], statements: [earlier] }, myAccounts });
+    expect(rv.already.map((a) => a.id)).toEqual(["e5"]);
+    expect(rv.items.some((x) => x.name === cafe.payee)).toBe(false);
+    // the same row with a period that ended before the line: a different payment, added as usual
+    const before = { ...earlier, period_end: shiftDay(cafe.date, -5) };
+    const rv2 = buildReview(st, { acct, rows: { entries: [row], office: [], income: [], moves: [], statements: [before] }, myAccounts });
+    expect(rv2.already).toEqual([]);
+    expect(rv2.items.some((x) => x.name === cafe.payee)).toBe(true);
+  });
+  it("an overlap also finds rows saved in whole rupees, or logged by hand a few days off and matched (Reviewer 4)", () => {
+    const earlier = { id: "sa", account_id: "A", entered: "read", period_start: "2025-12-15", period_end: shiftDay(cafe.date, -1) };
+    // General is saved in whole rupees, and this one was logged by hand 2 days after the bank's date, then matched
+    const row = { id: "e6", kind: "expense", account_id: "A", amount: Math.round(cafe.amount + 20) + 0.6, day: shiftDay(cafe.txnDate || cafe.date, 2), statement_id: "sa" };
+    const rv = buildReview(st, { acct, rows: { entries: [row], office: [], income: [], moves: [], statements: [earlier] }, myAccounts });
+    expect(rv.already.map((a) => a.id)).toEqual(["e6"]);
+    expect(rv.items.some((x) => x.name === cafe.payee)).toBe(false);
+  });
+  it("an overlap is said, but isn't a 'right card?' question; the same period is still a duplicate", () => {
+    const base = { acct, bankId: "faysal", bankName: "Faysal Bank" };
+    const w = warningsFor(st, { ...base, existing: [{ account_id: "A", entered: "read", period_start: "2025-12-15", period_end: "2026-01-05" }] });
+    expect(w.map((x) => x.kind)).toEqual(["overlap"]);
+    const d = warningsFor(st, { ...base, existing: [{ account_id: "A", entered: "read", period_start: "2026-01-01", period_end: "2026-01-31" }] });
+    expect(d.map((x) => x.kind)).toEqual(["dupe"]);
+    expect(warningsFor(st, { ...base, existing: [{ account_id: "A", entered: "read", period_start: "2025-12-01", period_end: "2025-12-31" }] })).toEqual([]);
+  });
+});
+
+import { balanceOf } from "../lib/balance.js";
+import { linesOn } from "../lib/latest.js";
+import { cameIn, paidOut } from "../lib/budget.js";
+describe("a Personal → Vault transfer read from both statements, in both orders (Reviewer 3's lead, Reviewer 4)", () => {
+  // made-up cards and numbers; Personal is debited on 30 Nov, Vault credited on 1 Dec
+  const P = { id: "P", name: "Personal", kind: "card", tracked: true, opening_balance: 50000, opening_on: "2026-11-01" };
+  const V = { id: "V", name: "Vault", kind: "card", tracked: true, opening_balance: 100000, opening_on: "2026-11-01" };
+  const mine = [P, V, { id: "C", name: "Cash", kind: "cash" }];
+  const line = (date, dir) => ({ date, amount: 10000, dir, payee: "Sam Rivers", desc: "OWN ACCOUNT TRANSFER SAM RIVERS", kind: "transfer" });
+  const stOf = (acct, l, end) => ({ holder: "SAM RIVERS", periodStart: "2026-11-01", periodEnd: end, opening: 0, closing: 0, lines: [l] });
+  const sts = { P: stOf(P, line("2026-11-30", "out"), "2026-11-30"), V: stOf(V, line("2026-12-01", "in"), "2026-12-02") };
+  const closing = { P: 40000, V: 110000 };
+  const opts = (acct) => ({ acct, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "o", accounts: mine });
+  // read one card's statement against what Duo has, "save" what its payload adds (ids made up), return the new rows
+  const read = (acct, rows) => {
+    const rv = buildReview(sts[acct.id], { acct, rows, myAccounts: mine });
+    const p = payloadOf(sts[acct.id], rv, {}, opts(acct));
+    const sid = "s" + acct.id;
+    return { rv, rows: { ...rows,
+      statements: [...rows.statements, { id: sid, account_id: acct.id, entered: "read", period_start: "2026-11-01", period_end: sts[acct.id].periodEnd, closing_balance: closing[acct.id], created_at: sid, ignored: p.ignored }],
+      moves: [...rows.moves, ...p.moves.map((m, i) => ({ id: sid + "m" + i, statement_id: sid, from_account: m.from_account || acct.id, ...m }))] } };
+  };
+  const none = { statements: [], entries: [], office: [], income: [], moves: [] };
+  for (const order of [[P, V], [V, P]]) {
+    it(`${order[0].name} first, then ${order[1].name}: saved once, and every page agrees`, () => {
+      const first = read(order[0], none);
+      expect(first.rows.moves).toHaveLength(1);
+      expect(first.rows.moves[0]).toMatchObject({ kind: "transfer", from_account: "P", to_account: "V", amount: 10000 });
+      const second = read(order[1], first.rows);
+      expect(second.rv.already).toHaveLength(1); // the line is "already in Duo" …
+      expect(second.rows.moves).toHaveLength(1); // … and nothing new is saved
+      const rows = second.rows;
+      // balances: each card is the bank's own number (the transfer is inside both)
+      expect(balanceOf(P, rows).amount).toBe(40000);
+      expect(balanceOf(V, rows).amount).toBe(110000);
+      // Wallet lines: once on each card
+      expect(linesOn(P, rows).filter((l) => l.table === "account_moves")).toHaveLength(1);
+      expect(linesOn(V, rows).filter((l) => l.table === "account_moves")).toHaveLength(1);
+      // Budget: came into Vault once, paid out of Personal once, each in its own month
+      const day = rows.moves[0].moved_on, month = day.slice(0, 7) + "-01";
+      expect(cameIn(month, rows, "V").movedIn).toBe(10000);
+      expect(paidOut(month, rows, "P").movedOut).toBe(10000);
+    });
+  }
+});
+
+describe("money to or from your own name with more than one other card: Duo asks which (decision 20, 6 Dec)", () => {
+  // made-up cards and numbers
+  const P = { id: "P", name: "Personal", kind: "card", tracked: true }, V = { id: "V", name: "Vault", kind: "card", tracked: true };
+  const O = { id: "O", name: "Office Account", kind: "card", tracked: true }, C = { id: "C", name: "Cash", kind: "cash" };
+  const line = (date, dir, amount) => ({ date, amount, dir, payee: "Sam Rivers", desc: "OWN ACCOUNT TRANSFER SAM RIVERS", kind: "transfer" });
+  const st = { holder: "SAM RIVERS", periodStart: "2026-11-01", periodEnd: "2026-11-30", opening: 0, closing: 0,
+    lines: [line("2026-11-10", "out", 10000), line("2026-11-20", "in", 2500), { date: "2026-11-12", amount: 3000, dir: "out", payee: null, desc: "ATM WDR", kind: "atm" }] };
+  const rows = { statements: [], entries: [], office: [], income: [], moves: [] };
+  const opts = (mine) => ({ acct: P, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "o", accounts: mine });
+  it("with one other card, it starts on that card and nothing waits (as before)", () => {
+    const mine = [P, V, C], rv = buildReview(st, { acct: P, rows, myAccounts: mine });
+    const out = rv.items.find((x) => x.dir === "out" && x.own), inn = rv.items.find((x) => x.dir === "in");
+    expect(out.start).toMatchObject({ t: "mine", to: "V" });
+    expect(inn.start).toMatchObject({ t: "from", to: "V" });
+    expect(settle(rv, {}).pick).toEqual([]);
+  });
+  it("with two, no card is picked for you: both lines wait until a card is chosen", () => {
+    const mine = [P, V, O, C], rv = buildReview(st, { acct: P, rows, myAccounts: mine });
+    const out = rv.items.find((x) => x.dir === "out" && x.own), inn = rv.items.find((x) => x.dir === "in"), atm = rv.items.find((x) => x.atm);
+    expect(out.start).toMatchObject({ t: "mine", to: null });
+    expect(inn.start).toMatchObject({ t: "from", to: null });
+    expect(atm.start).toMatchObject({ t: "mine", to: "C" }); // an ATM line still goes to Cash
+    expect(needsCard(atm, {})).toBe(false);
+    expect(settle(rv, {}).pick.map((x) => x.key)).toEqual(expect.arrayContaining([out.key, inn.key]));
+    const answers = { [out.key]: { t: "mine", to: "O" }, [inn.key]: { t: "from", to: "V" } };
+    expect(settle(rv, answers).pick).toEqual([]);
+    const p = payloadOf(st, rv, answers, opts(mine));
+    expect(p.moves).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "transfer", to_account: "O", amount: 10000 }),
+      expect.objectContaining({ kind: "transfer", from_account: "V", to_account: "P", amount: 2500 }),
+    ]));
+    // a card Duo keeps no balance for is one of your cards too: it counts, and is asked about like the others
+    const untracked = { id: "U", name: "Old Card", kind: "card", tracked: false };
+    expect(buildReview(st, { acct: P, rows, myAccounts: [P, untracked, C] }).items.find((x) => x.dir === "out" && x.own).start).toMatchObject({ t: "mine", to: "U" });
+    expect(buildReview(st, { acct: P, rows, myAccounts: [P, V, untracked, C] }).items.find((x) => x.dir === "out" && x.own).askCard).toBe(true);
+    // saying it was something else (General) also ends the wait
+    expect(settle(rv, { [out.key]: { t: "general", cat: "x" }, [inn.key]: { t: "income" } }).pick).toEqual([]);
   });
 });

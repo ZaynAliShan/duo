@@ -72,7 +72,9 @@ export default function OfficeEditSheet({ row, rows = [], onClose }) {
             ? <button className="g-del" onClick={() => { setToGeneral(false); setV((x) => ({ ...x, amt: String(Number(row.amount)), note: row.note || "" })); setPart(home); }}>← keep it in Office</button>
             : <>
               <button className="g-del" onClick={del}>{armed ? "really remove it? tap again 🥺" : "🗑 remove this item"}</button>
-              <button className="g-del" onClick={startMove}>move to General →</button>
+              {/* not on a line a statement saved or matched: the move makes a new, unlinked row, which the card's balance
+                  would take off a second time (and taking the statement out could no longer find it) */}
+              {!row?.statement_id && <button className="g-del" onClick={startMove}>move to General →</button>}
             </>}
         </div>
       </div>

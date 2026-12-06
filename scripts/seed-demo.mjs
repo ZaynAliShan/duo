@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 /** Local demo data: two linked users (a@duo.test / b@duo.test) with a month of entries, jars, notes, a cycle.
- *  Sign in via Mailpit (http://127.0.0.1:54324) — any code works for these emails after `supabase start`. */
+ *  Only for an empty database (stops if the couple exists). Sign-in is email + password: the users are made without
+ *  one, so set it in Studio (the local test couple uses password123). */
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
 
 const env = Object.fromEntries(execSync("npx supabase status -o env", { encoding: "utf8" }).split("\n").filter((l) => l.includes("=")).map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")]; }));
 const URL = env.API_URL, ANON = env.ANON_KEY || env.PUBLISHABLE_KEY, SERVICE = env.SERVICE_ROLE_KEY || env.SECRET_KEY;
 const admin = createClient(URL, SERVICE, { auth: { persistSession: false } });
+// For an EMPTY database only. Since 6 Dec the test couple holds Zain's real local data (his cards, budget, goal,
+// office rows): adding a month of made-up entries and resetting names there would mix into it. `--more` overrides.
+{
+  const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  const a = data?.users.find((u) => u.email === "a@duo.test");
+  const { data: p } = a ? await admin.from("profiles").select("couple_id").eq("id", a.id).maybeSingle() : { data: null };
+  if (p?.couple_id && !process.argv.includes("--more")) { console.log("the test couple already exists — nothing added (it holds real data; `--more` to add anyway)"); process.exit(0); }
+}
 async function user(email, name, color) {
   let { data: u, error } = await admin.auth.admin.createUser({ email, email_confirm: true });
   if (error) { const { data } = await admin.auth.admin.listUsers(); u = { user: data.users.find((x) => x.email === email) }; }

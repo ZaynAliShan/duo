@@ -34,10 +34,13 @@ const inView = async (page, sel) => page.locator(sel).first().evaluate((el) => {
 const noSideScroll = async (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
 const CARD = "Test " + String(Date.now()).slice(-5);
+// cleanup only ever touches the test couple
+const testCouple = (await admin.from("profiles").select("couple_id").eq("id", (await admin.auth.admin.listUsers({ perPage: 1000 })).data.users.find((u) => u.email === "a@duo.test")?.id).single()).data?.couple_id;
+if (!testCouple) { console.error("seeded users not found — run `node scripts/seed-demo.mjs`"); process.exit(2); }
 const browser = await chromium.launch();
 async function cleanup() {
-  const { data: acc } = await admin.from("accounts").select("id").like("name", "Test _____");
-  await admin.from("entries").delete().eq("amount", 456).gte("created_at", new Date(Date.now() - 30 * 60000).toISOString());
+  const { data: acc } = await admin.from("accounts").select("id").eq("couple_id", testCouple).like("name", "Test _____");
+  await admin.from("entries").delete().eq("couple_id", testCouple).eq("amount", 456).gte("created_at", new Date(Date.now() - 30 * 60000).toISOString());
   if (acc?.length) await admin.from("accounts").delete().in("id", acc.map((a) => a.id));
   await browser.close();
 }
@@ -56,7 +59,9 @@ const zp = await z.newPage(); watch(zp, "zain");
 await login(zp, "a@duo.test"); await calm(zp);
 console.log("Zain · 320×568 · the ＋ sheet");
 await openSheet(zp);
-check((await zp.locator(".tabs-quiet button").allTextContents()).join("|") === "General|Moment", "tabs read General · Moment");
+// the Office tab is there only for someone who logs office (test Zain does since his office rows came back, 6 Dec)
+{ const want = (await admin.from("profiles").select("office_on").eq("couple_id", testCouple).eq("display_name", "Zain").maybeSingle()).data?.office_on ? "General|Office|Moment" : "General|Moment";
+  check((await zp.locator(".tabs-quiet button").allTextContents()).join("|") === want, `tabs read ${want.replace(/\|/g, " · ")}`); }
 check(await zp.locator(".sheet.show .say-w").count() === 4, "the sentence has four words to tap: amount, category, paid with, day");
 check(await zp.locator(".sheet.show .keys button").count() === 12 && await zp.locator(".sheet.show .tile").count() === 0, "a phone rests on the number keys");
 check(await inView(zp, ".sheet.show .save-btn"), "the button is on screen with the sheet open");
@@ -137,8 +142,13 @@ const hers = await hp.locator(".pick-row .pick:not(.add)").allTextContents();
 check(hers.length >= 1 && hers.every((t) => !t.includes(CARD)), `her choices are her own: ${hers.map((t) => t.trim()).join(", ")}`);
 // on a laptop the highlight stays on the word you just changed — it must not jump back to the category
 const lit = async () => ((await hp.locator(".sheet.show .say-w.on").allTextContents()).join("|")).trim();
-await hp.locator(".pick-row .pick", { hasText: "Cash" }).first().click(); await hp.waitForTimeout(250);
-check((await lit()).includes("Cash") && await hp.locator(".sheet.show .pick-row").count() === 1, `after picking a card the highlight stays on it ("${await lit()}")`);
+// a card that isn't the one already chosen (the sheet starts on her last one)
+const other = hp.locator(".pick-row .pick:not(.add):not(.on)").first(), otherName = ((await other.textContent()) || "").trim().replace(/^\P{L}+/u, "");
+await other.click(); await hp.waitForTimeout(250);
+check(otherName.length > 0 && (await lit()).includes(otherName.split(" ")[0]) && await hp.locator(".sheet.show .pick-row").count() === 1, `after picking a card the highlight stays on it ("${await lit()}")`);
+// "paid with" is needed: tapping the chosen card again keeps it chosen (decision 4, 6 Dec)
+await hp.locator(".pick-row .pick.on:not(.add)").first().click(); await hp.waitForTimeout(250);
+check((((await hp.locator(".pick-row .pick.on:not(.add)").allTextContents()).join("|")) || "").includes(otherName), "tapping the chosen card again keeps it chosen");
 await word(hp, 3).click(); await hp.locator(".pick-row .pick", { hasText: "yesterday" }).click(); await hp.waitForTimeout(250);
 check((await lit()) === "yesterday", `after picking a day the highlight stays on it ("${await lit()}")`);
 await hp.click(".sheet.show .say-note"); await hp.fill(".say-notebox input", "note"); await hp.keyboard.press("Enter"); await hp.waitForTimeout(250);

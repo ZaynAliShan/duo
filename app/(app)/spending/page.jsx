@@ -10,7 +10,7 @@ import TagSheet from "@/components/TagSheet";
 import { fetchAll } from "@/lib/queries/all";
 import { fmt, fmtShort, dayKey, todayKey, fromKey, parseAmount } from "@/lib/format";
 import { CAT_COLORS, PAY_COLORS, PAY_CASH, PAY_NONE } from "@/lib/palette";
-import { monthOf, planFor, budgetCards } from "@/lib/budget";
+import { monthOf, inMonth, planOfCategory } from "@/lib/budget";
 import { periodOf, shiftPeriod, inPeriod, periodLabel, periodName, byCategory, byDay, byAccount, topN, trend, versusBefore, sumOf } from "@/lib/spend";
 
 const ALL = { mode: "all", start: "0000-01-01", end: "9999-12-31" };
@@ -120,7 +120,7 @@ function Picture({ d, today, refresh }) {
 
   const cards = [];
   if (stepped) cards.push(<DayCard key="days" days={view.days} mode={mode} today={today} pick={dayPick} setPick={setDayPick} list={view.list} cats={view.cats} spend={spend} onOpen={(k) => setSheet({ t: "day", k })} />);
-  if (stepped) cards.push(<TrendCard key="trend" bars={view.bars} mode={mode} today={today} vs={view.vs} good={good} total={view.total} p={p} onPick={(k) => setAnchor(k)} />);
+  if (stepped) cards.push(<TrendCard key="trend" bars={view.bars} mode={mode} today={today} vs={view.vs} good={good} total={view.total} p={p} spend={spend} onPick={(k) => setAnchor(k)} />);
   if (view.pays.length) cards.push(<PaidCard key="paid" pays={view.pays} />);
   if (view.top.length) cards.push(<TopCard key="top" top={view.top} />);
 
@@ -276,7 +276,7 @@ function DayCard({ days, mode, today, pick, setPick, list, cats, spend, onOpen }
       <div className="td-lb"><span>📅 Day by day</span>{!sel.future && <button type="button" className="go" onClick={() => onOpen(sel.k)}>entries →</button>}</div>
       <div className="td-big">{sel.future ? "still to come" : <Roll text={fmt(sel.amt)} />}</div>
       <div className="td-sm" aria-live="polite">{dayLine(sel.k)}{sel.k === today ? " · today" : ""}{most ? ` · mostly ${most.e} ${most.name}` : sel.future ? "" : " · a quiet day 🌷"}</div>
-      <div className={"td-wk spx-wk" + (wk ? "" : " tight")} role="group" aria-label="spending per day — tap a day to read it">
+      <div className={"td-wk spx-wk" + (wk ? "" : " tight")} role="group" aria-label={`${spend ? "spent" : "saved"} per day — tap a day to read it`}>
         {days.map((x) => (
           <button key={x.k} type="button" className={(x.k === sel.k ? "sel " : "") + (x.future ? "fut" : "")} aria-pressed={x.k === sel.k}
             aria-label={`${dayLine(x.k)}: ${x.future ? "still to come" : fmt(x.amt)}`} onClick={() => setPick(x.k)}>
@@ -291,14 +291,14 @@ function DayCard({ days, mode, today, pick, setPick, list, cats, spend, onOpen }
 
 /** The last 8 weeks or 6 months: the big number is the change against last time (the two of you only);
  *  tap a bar to go to that week or month. */
-function TrendCard({ bars, mode, today, vs, good, total, p, onPick }) {
+function TrendCard({ bars, mode, today, vs, good, total, p, spend, onPick }) {
   const max = Math.max(1, ...bars.map((x) => x.amt));
   return (
     <div className="td-card q spx-card" id="trend">
       <div className="td-lb"><span>📈 {mode === "week" ? "Last 8 weeks" : "Last 6 months"}</span></div>
       <div className="td-big">{vs ? (vs.change === 0 ? "the same" : <Roll text={`${vs.change > 0 ? "+" : "−"} ${fmt(Math.abs(vs.change))}`} />) : <Roll text={fmt(total)} />}</div>
       <div className="td-sm">{vs ? `vs ${vs.name}${vs.partial ? ", so far" : ""} ${good ? "🎉" : "💛"}` : periodLabel(p, today)}</div>
-      <div className="spx-tb" role="group" aria-label={mode === "week" ? "spending per week — tap one to go there" : "spending per month — tap one to go there"}>
+      <div className="spx-tb" role="group" aria-label={`${spend ? "spent" : "saved"} per ${mode === "week" ? "week" : "month"} — tap one to go there`}>
         {bars.map((x, i) => { const dt = fromKey(x.start); return (
           <button key={x.start} type="button" className={x.selected ? "on" : ""} aria-pressed={x.selected}
             aria-label={`${periodLabel(x, today)}: ${fmt(x.amt)}`} onClick={() => onPick(x.start)}>
@@ -380,9 +380,9 @@ function CatSheet({ open, onClose, c, spend, who, when, p, today, entries, goals
   return (
     <Sheet open={open} onClose={onClose} className="spx-sheet">
       {c && <>
-        <div className="c-title">{c.e} {c.name}<small>{when.toLowerCase()}</small></div>
+        <div className="c-title">{c.e} {c.name}<small>{when.charAt(0).toLowerCase() + when.slice(1)}</small></div>
         <div className="spx-sh-big">{fmt(c.amt)}<small>{rows.length} {rows.length === 1 ? "entry" : "entries"}</small></div>
-        {spend && who === "all" && <PlanLine catId={c.id} name={c.name} p={p} today={today} entries={entries} goals={goals} />}
+        {spend && who === "all" && c.id !== "other" && <PlanLine catId={c.id} name={c.name} p={p} today={today} entries={entries} goals={goals} />}
         <div className="spx-rows">{(all ? rows : rows.slice(0, 8)).map((x) => <Row key={x.id} x={x} label={x.note || (spend ? c.name : "into the jar")} />)}</div>
         {rows.length > 8 && !all && <button type="button" className="link-btn" onClick={() => setAll(true)}>show all {rows.length}</button>}
         <button type="button" className="ghost-btn spx-done" onClick={onClose}>done</button>
@@ -391,9 +391,10 @@ function CatSheet({ open, onClose, c, spend, who, when, p, today, entries, goals
   );
 }
 
-/** "December: Rs 7,250 of Rs 30,000 planned · Rs 22,750 left" — every card's plan for this category, added up. */
+/** "December: Rs 7,250 of Rs 30,000 planned · Rs 22,750 left" — every card's plan for this category, added up, a
+ *  removed card's included (spent counts every card too — decision 6, 6 Dec; see planOfCategory). */
 function PlanLine({ catId, name, p, today, entries, goals }) {
-  const { supabase, couple, categories, accounts, me, tz, budgetReady } = useDuo();
+  const { supabase, couple, categories, accounts, tz, budgetReady } = useDuo();
   const [b, , error] = useLive(["budget_months", "budget_lines"], async () => {
     if (!couple || !budgetReady) return null;
     const [months, lines] = await Promise.all([
@@ -402,11 +403,12 @@ function PlanLine({ catId, name, p, today, entries, goals }) {
     ]);
     return { months, lines };
   }, [budgetReady]);
-  if (!budgetReady || !b || error) return null;
-  const month = monthOf(p.mode === "all" || p.end > today ? today : p.end), mName = format(fromKey(month + "-01"), "MMMM");
-  let plan = 0;
-  for (const card of budgetCards(accounts, me?.id)) for (const l of planFor(card.id, month, { ...b, categories, goals }, today, tz).lines) if (l.kind === "category" && l.id === catId) plan += l.plan;
-  const spent = sumOf(entries.filter((x) => x.category_id === catId && x.k.startsWith(month)));
+  if (!budgetReady) return null;
+  if (error && !b) return <div className="spx-plan">couldn't load the plans just now — <Link href="/budget">see Budget ›</Link></div>;
+  if (!b) return null;
+  const month = monthOf(p.mode === "all" || p.end > today ? today : p.end), mName = format(fromKey(month), "MMMM");
+  const plan = planOfCategory(catId, month, accounts, { ...b, categories, goals }, today, tz);
+  const spent = sumOf(entries.filter((x) => x.category_id === catId && inMonth(month, x.k)));
   if (!plan) return <div className="spx-plan">nothing planned for {name} in {mName} — <Link href="/budget">plan it on Budget ›</Link></div>;
   const past = spent > plan, pct = Math.min(100, Math.round((spent / plan) * 100));
   return (

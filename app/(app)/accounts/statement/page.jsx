@@ -8,7 +8,7 @@ import { useDuo, LoadError } from "@/components/DuoProvider";
 import { acctEmoji } from "@/components/AccountForm";
 import { readDraft, writeDraft } from "@/components/StatementUpload";
 import { fetchAll } from "@/lib/queries/all";
-import { buildReview, payloadOf, warningsFor, shiftDay, settle, answerFor, bankAmount, NEAR } from "@/lib/statements/review";
+import { buildReview, payloadOf, warningsFor, shiftDay, settle, answerFor, needsCard, bankAmount, NEAR } from "@/lib/statements/review";
 import { officeFmt } from "@/lib/office";
 import { dayKey, coupleNoonISO, fromKey, fmt } from "@/lib/format";
 
@@ -40,7 +40,7 @@ function StatementReview() {
 
 function Review({ acct, draft, setDraft }) {
   const router = useRouter();
-  const { supabase, couple, me, partner, myAccounts, categories, tz, toast, officeReady } = useDuo();
+  const { supabase, couple, me, partner, myAccounts, categories, tz, toast, officeReady, accountOf } = useDuo();
   const st = draft.st;
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState(null);
@@ -88,16 +88,20 @@ function Review({ acct, draft, setDraft }) {
   const out = sett.items.filter((x) => x.dir === "out"), inn = sett.items.filter((x) => x.dir === "in");
   const lineCount = (l) => l.reduce((s, x) => s + x.lines.length, 0);
   const adding = sett.items.filter((x) => answerOf(x).t !== "skip");
-  const nears = review.items.filter((x) => x.near), waiting = sett.open.length;
+  // a "same one?" line, or money to/from your own name with no card picked yet (decision 20): saving waits for both
+  const nears = review.items.filter((x) => x.near), unsaid = sett.open.length, waiting = unsaid + sett.pick.length;
   const partnerName = partner?.display_name?.trim() || "your partner";
-  const dupe = warnings.some((w) => w.kind === "dupe"), unsure = warnings.some((w) => w.kind !== "dupe");
-  const changed = out.filter((x) => { const a = answers[x.key]; return a && (a.t !== x.start.t || (a.cat || null) !== (x.start.cat || null) || (a.to || null) !== (x.start.to || null)); }).length;
+  const dupe = warnings.some((w) => w.kind === "dupe"), unsure = warnings.some((w) => w.kind === "bank" || w.kind === "tail"); // an overlap is only a note
+  // lines that won't be added as the usual kind — changed by you, or starting otherwise (ATM → cash, own name → a card,
+  // a remembered answer): the header mustn't say "will be added as General" over them
+  const changed = out.filter((x) => answerOf(x).t !== review.usual).length;
   const usualWord = review.usual === "office" ? "Office" : "General";
 
   const label = (x) => {
     const a = answerOf(x);
     if (a.t === "office") return ["office", "🏢 Office"];
     if (a.t === "general") { const c = catOf(a.cat); return ["general", c ? `${c.emoji} ${c.name}` : "General"]; }
+    if (needsCard(x, answers)) return ["q", "which card?"];
     if (a.t === "mine") { const t = acctName(a.to); return ["mine", t ? `↔ ${t.name}` : "↔ my account"]; }
     if (a.t === "from") { const t = acctName(a.to); return ["mine", t ? `↔ from ${t.name}` : "↔ my account"]; }
     if (a.t === "sent") return ["skip", "🤝 sent"];
@@ -107,7 +111,7 @@ function Review({ acct, draft, setDraft }) {
   };
   const when = (x) => (x.lines.length > 1 ? `${x.lines.length} payments · ${dd(x.lines[0].date)}–${dd(x.lines.at(-1).date)}` : dd(x.date));
   const Row = (x) => { const [c, l] = label(x); return (
-    <button key={x.key} type="button" className="st-it" onClick={() => { setAsk(x); setStep(null); }} aria-label={`${x.name}, ${officeFmt(x.amount)} — ${l}. Change what it was`}>
+    <button key={x.key} type="button" className="st-it" onClick={() => { setAsk(x); setStep(c === "q" ? "acct" : null); }} aria-label={`${x.name}, ${officeFmt(x.amount)} — ${c === "q" ? "which of your cards? Pick one" : `${l}. Change what it was`}`}>
       <span className="nm">{x.name}<small>{when(x)}{x.start.remembered && !answers[x.key] ? " · as last time" : ""}</small></span>
       <span className="amt">{x.dir === "in" ? "+" : ""}{officeFmt(x.amount)}</span><span className={"st-lbl " + c}>{l}</span>
     </button>); };
@@ -130,9 +134,15 @@ function Review({ acct, draft, setDraft }) {
 
   async function confirm() {
     if (busy || dupe || (unsure && !ok)) return;
-    if (waiting) { // a near miss is never guessed: say yes or no first
-      setOpen({ ...open, near: true }); toast(`say yes or no to the ${waiting === 1 ? "one" : "ones"} at the top first 💛`);
+    if (unsaid) { // a near miss is never guessed: say yes or no first
+      setOpen({ ...open, near: true }); toast(`say yes or no to the ${unsaid === 1 ? "one" : "ones"} at the top first 💛`);
       document.querySelector(".st-sec.near")?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      return;
+    }
+    if (sett.pick.length) { // nor is the card money moved to or from: ask for the first one still waiting
+      const x = sett.pick[0];
+      setOpen({ ...open, [x.dir === "in" ? "inn" : "fresh"]: true }); toast("say which card first 💛");
+      setAsk(x); setStep("acct");
       return;
     }
     setBusy(true);
@@ -158,26 +168,29 @@ function Review({ acct, draft, setDraft }) {
       {unsure && !dupe && <label className="st-sure"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> it's the right card</label>}
 
       {nears.length > 0 && (
-        <Sec id="near" ic="?" tone="butter" cls={"near" + (waiting ? " ask-me" : "")} title={waiting ? `${waiting} might be ${waiting === 1 ? "one" : "ones"} you logged` : `${nears.length} checked — thank you 💛`} small={waiting ? (nears.length === 1 ? "tap it and say yes or no" : "tap each one and say yes or no") : "tap one to change your answer"} sum={fmt(sumOf(nears))}>
+        <Sec id="near" ic="?" tone="butter" cls={"near" + (unsaid ? " ask-me" : "")} title={unsaid ? `${unsaid} might be ${unsaid === 1 ? "one" : "ones"} you logged` : `${nears.length} checked — thank you 💛`} small={unsaid ? (nears.length === 1 ? "tap it and say yes or no" : "tap each one and say yes or no") : "tap one to change your answer"} sum={fmt(sumOf(nears))}>
           {nears.map(NearRow)}
         </Sec>
       )}
 
-      <Sec id="done" ic="✓" tone="green" title={`${review.matched.length + sett.same.length} you already logged`} small="nothing to do" sum={fmt(sumOf(review.matched, (m) => m.line.total) + sumOf(sett.same))}>
+      <Sec id="done" ic="✓" tone="green" title={`${review.matched.length + sett.same.length + review.already.length} ${review.already.length ? "already in Duo" : "you already logged"}`} small="nothing to do" sum={fmt(sumOf(review.matched, (m) => m.line.total) + sumOf(sett.same) + sumOf(review.already, (a) => a.line.total))}>
         {review.matched.map((m) => (
           <div key={m.table + m.id} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{doneLabel(m)}<small>{dd(m.line.date)}{m.moves ? ` · moved onto ${acct.name}` : ""}</small></span><span className="amt">{officeFmt(m.line.total)}</span></div>
         ))}
         {sett.same.map((x) => { const n = x.near, becomes = n.theirs ? null : bankAmount(x); return (
           <div key={x.key} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{doneLabel(n)}<small>{dd(x.date)} · {n.theirs ? `${partnerName}'s entry — nothing added` : Math.abs(becomes - n.amount) > 0.004 ? `yours, now ${officeFmt(becomes)}` : "the one you logged"}</small></span><span className="amt">{officeFmt(x.amount)}</span></div>); })}
-        {!review.matched.length && !sett.same.length && <div className="st-empty">none — everything on this statement is new to Duo</div>}
+        {review.already.map((a) => (
+          <div key={"a" + a.table + a.id} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{a.table === "account_moves" ? (a.line.dir === "in" ? `from ${accountOf(a.row.from_account)?.name || "another account"}` : `to ${accountOf(a.row.to_account)?.name || "another account"}`) : doneLabel(a)}<small>{dd(a.line.date)} · {a.other ? `already saved from ${accountOf(a.other)?.name || "the other card"}'s statement` : "already on an earlier statement"}</small></span><span className="amt">{officeFmt(a.line.total)}</span></div>
+        ))}
+        {!review.matched.length && !sett.same.length && !review.already.length && <div className="st-empty">none — everything on this statement is new to Duo</div>}
       </Sec>
 
-      <Sec id="fresh" ic="＋" tone="amber" title={`${lineCount(out)} ${lineCount(out) === 1 ? "payment" : "payments"} you didn't log`} small={changed ? `added as ${usualWord}, except the ${changed} you changed` : `will be added as ${usualWord}`} sum={fmt(sumOf(out))}>
+      <Sec id="fresh" ic="＋" tone="amber" title={`${lineCount(out)} ${lineCount(out) === 1 ? "payment" : "payments"} you didn't log`} small={changed === out.length ? "each as marked below" : changed ? `added as ${usualWord}, except the ${changed} marked otherwise` : `will be added as ${usualWord}`} sum={fmt(sumOf(out))}>
         {out.length ? out.map(Row) : <div className="st-empty">none — you logged everything 💛</div>}
       </Sec>
       {out.length > 0 && <p className="st-hint">Not {review.usual === "office" ? "for the office" : "household spending"}? Tap it and say what it was.</p>}
 
-      {inn.length > 0 && <Sec id="inn" ic="⬇" tone="green" title={`${lineCount(inn)} came in`} small="will be added as income" sum={"+" + fmt(sumOf(inn))}>{inn.map(Row)}</Sec>}
+      {inn.length > 0 && <Sec id="inn" ic="⬇" tone="green" title={`${lineCount(inn)} came in`} small={inn.every((x) => answerOf(x).t === "income") ? "will be added as income" : inn.every((x) => answerOf(x).t === "from") ? "will be added as money from your own account" : "will be added as income, or as money from your own account"} sum={"+" + fmt(sumOf(inn))}>{inn.map(Row)}</Sec>}
 
       {sett.onlyInDuo.length > 0 && (
         <Sec id="only" ic="?" tone="grey" title={`${sett.onlyInDuo.length} you logged that the bank doesn't show`} small="left as they are — maybe paid another way" sum={fmt(sumOf(sett.onlyInDuo))}>
@@ -221,7 +234,7 @@ function Same({ x, a, who, what, pick }) {
 
 /** "What was this?" — four big answers; General asks for a category, "my own account" asks which. */
 function Ask({ x, a, step, setStep, pick, acct, mine, categories, officeOn }) {
-  const head = <><div className="ms-title">What was this?</div><p className="st-what"><b>{x.name}</b> · {x.lines.length > 1 ? `${x.lines.length} payments` : format(fromKey(x.date), "d MMM")} · {officeFmt(x.amount)}</p></>;
+  const head = <><div className="ms-title">{step === "acct" ? (x.dir === "in" ? "From which card?" : "Which card?") : "What was this?"}</div><p className="st-what"><b>{x.name}</b> · {x.lines.length > 1 ? `${x.lines.length} payments` : format(fromKey(x.date), "d MMM")} · {officeFmt(x.amount)}</p></>;
   const others = mine.filter((m) => m.id !== acct.id && !m.archived);
   if (step === "cat") return <>{head}<div className="tiles st-cats" role="group" aria-label="which category?">{categories.filter((c) => !c.archived).map((c) => <button key={c.id} type="button" className={"tile" + (a.t === "general" && a.cat === c.id ? " on" : "")} onClick={() => pick({ t: "general", cat: c.id })}><span className="e" aria-hidden="true">{c.emoji}</span><span className="n">{c.name}</span></button>)}</div><button type="button" className="st-small" onClick={() => setStep(null)}>‹ back</button></>;
   if (step === "acct") return <>{head}<div className="st-big">{others.map((m) => <button key={m.id} type="button" className={a.to === m.id ? "on" : ""} onClick={() => pick({ t: x.dir === "in" ? "from" : "mine", to: m.id })}><span className="e" aria-hidden="true">{acctEmoji(m)}</span><span>{m.name}</span></button>)}</div><button type="button" className="st-small" onClick={() => setStep(null)}>‹ back</button></>;

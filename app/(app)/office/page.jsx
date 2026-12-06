@@ -7,8 +7,9 @@ import OfficeEditSheet from "@/components/OfficeEditSheet";
 import DateField from "@/components/DateField";
 import { Marked } from "@/components/ExpenseSentence";
 import { fetchAll } from "@/lib/queries/all";
-import { fmt, fmtShort, todayKey, fromKey } from "@/lib/format";
-import { officeDays, officeNum, officeCsv, parseOfficeAmount, dayName, itemIndex, suggestItems, isMisc, itemKey, itemsFor, regularsFor } from "@/lib/office";
+import { statementAdded } from "@/lib/latest";
+import { fmt, fmtShort, todayKey, fromKey, dayKey } from "@/lib/format";
+import { officeDays, officeWhole, officeCsv, parseOfficeAmount, dayName, itemIndex, suggestItems, isMisc, itemKey, itemsFor, regularsFor } from "@/lib/office";
 import Sheet from "@/components/Sheet";
 import Roll from "@/components/Roll";
 import { PAY_COLORS, PAY_CASH, PAY_NONE } from "@/lib/palette";
@@ -20,6 +21,8 @@ const sumOf = (l) => l.reduce((s, x) => s + Number(x.amount || 0), 0);
 /** Office 🏢 — office money, day by day. A graph of the days that have items (tap a bar and that day opens below),
  *  then the days themselves, folded. Kept apart from household money: nothing here counts in Spending,
  *  soft caps, the recap, the feed or the streak. Only someone who has switched office on adds to it. */
+const NO_OVERRIDES = new Map(); // one empty map, so the sums below aren't redone on every render
+
 export default function OfficePage() {
   const { supabase, couple, me, partner, tz, officeReady } = useDuo();
   const today = todayKey(tz);
@@ -44,7 +47,7 @@ export default function OfficePage() {
 }
 
 function Ledger({ d, today, loggers, error, refresh }) {
-  const { supabase, couple, me, nameOf, accountOf, accounts, toast, regularsReady } = useDuo();
+  const { supabase, couple, me, nameOf, accountOf, accounts, toast, regularsReady, tz } = useDuo();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [word, setWord] = useState(false);
   const [sheet, setSheet] = useState(null);        // { t: "item", key } | { t: "day", k }
@@ -54,12 +57,12 @@ function Ledger({ d, today, loggers, error, refresh }) {
 
   // your corrections to "↻ regular bills" (none until the table exists on this server)
   const [ov] = useLive(["office_regulars"], async () => {
-    if (!couple || !regularsReady) return new Map();
-    const { data, error: e } = await supabase.from("office_regulars").select("name_key,regular").eq("couple_id", couple.id);
-    if (e) return new Map();
-    return new Map(data.map((r) => [r.name_key, r.regular]));
+    if (!couple || !regularsReady) return null;
+    const { data, error: e } = await supabase.from("office_regulars").select("name_key,regular,set_by").eq("couple_id", couple.id);
+    if (e) throw e;
+    return { reg: new Map(data.map((r) => [r.name_key, r.regular])), by: new Map(data.map((r) => [r.name_key, r.set_by])) };
   }, [regularsReady]);
-  const overrides = ov || new Map();
+  const overrides = ov?.reg || NO_OVERRIDES;
 
   // arriving from an import (or a link) with ?d=YYYY-MM-DD: that month, with that day open
   useEffect(() => {
@@ -116,7 +119,7 @@ function Ledger({ d, today, loggers, error, refresh }) {
   const delta = !view.rows.length && !view.prev ? null : view.change === 0 ? `the same as ${monthName(prevM, today)}${isNow ? " at this point" : ""}`
     : `${fmt(Math.abs(view.change))} ${view.change < 0 ? "less" : "more"} than ${monthName(prevM, today)}${isNow ? " at this point" : ""}`;
   const cards = [];
-  cards.push(<RegularCard key="reg" regs={view.regs} isNow={isNow} today={today} onOpen={(key) => setSheet({ t: "item", key })} />);
+  cards.push(<RegularCard key="reg" regs={view.regs} isNow={isNow} today={today} canMark={iLog && regularsReady} onOpen={(key) => setSheet({ t: "item", key })} />);
   cards.push(<MonthsCard key="months" rows={d.rows} month={month} today={today} change={view.change} prevName={monthName(prevM, today)} isNow={isNow} onPick={(m) => { setMonth(m); setSheet(null); }} />);
   if (view.days.length) cards.push(<DaysCard key="days" days={view.days} today={today} onOpen={(k) => setSheet({ t: "day", k })} />);
   if (view.big.length) cards.push(<TopCard key="top" rows={view.big.slice(0, 5)} onOpen={(x) => setSheet({ t: "item", key: isMisc(x.item) ? "misc" : itemKey(x.item) })} />);
@@ -170,13 +173,13 @@ function Ledger({ d, today, loggers, error, refresh }) {
         </div>
         {imports.map((i) => (
           <div className="of-import" key={i.id}>
-            {plural(i.row_count)} from <b>{i.file_name}</b>{i.user_id !== me.id ? ` · added by ${nameOf(i.user_id)}` : ""} · {format(new Date(i.created_at), "d MMM")}
+            {plural(i.row_count)} from <b>{i.file_name}</b>{i.user_id !== me.id ? ` · added by ${nameOf(i.user_id)}` : ""} · {format(fromKey(dayKey(i.created_at, tz)), "d MMM")}
             {i.user_id === me.id && <> · <button type="button" className="link-btn" onClick={() => removeImport(i)}>{armed === i.id ? `tap again to take all ${i.row_count} out` : "remove this import"}</button></>}
           </div>
         ))}
       </div>
 
-      <ItemSheet open={sheet?.t === "item"} onClose={() => setSheet(null)} line={openItem} info={openInfo} month={month} today={today} me={me} both={both}
+      <ItemSheet open={sheet?.t === "item"} onClose={() => setSheet(null)} line={openItem} info={openInfo} markedBy={openInfo ? ov?.by.get(openInfo.key) : null} month={month} today={today} me={me} both={both}
         canMark={iLog && regularsReady} onMark={mark} onEdit={edit} />
       <DaySheet open={sheet?.t === "day"} onClose={() => setSheet(null)} k={sheet?.t === "day" ? sheet.k : null} rows={d.rows} today={today} me={me} both={both} onEdit={edit} />
       <OfficeEditSheet row={editing} rows={d.rows.filter((x) => x.user_id === me.id)} onClose={() => setEditing(null)} />
@@ -204,19 +207,19 @@ function OfficeSlip({ view, month, today, loggers, isNow, prevName, onOpen, open
           {view.lines.length ? shown.map((l) => (
             <button type="button" key={l.key} className={"slip-ln" + (open === l.key ? " on" : "")} onClick={() => onOpen(l.key)}
               aria-label={`${l.misc ? `Misc. × ${l.rows.length}` : l.name}${l.reg ? ", a regular bill" : ""}: ${fmt(l.amt)} — see it`}>
-              <span className="t"><span className="nm">{l.misc ? `Misc. × ${l.rows.length}` : l.name}{l.reg && <span className="ofx-rg" aria-hidden="true"> ↻</span>}</span><span className="ld" /><span className="am">{officeNum(l.amt)}</span></span>
+              <span className="t"><span className="nm">{l.misc ? `Misc. × ${l.rows.length}` : l.name}{l.reg && <span className="ofx-rg" aria-hidden="true"> ↻</span>}</span><span className="ld" /><span className="am">{officeWhole(l.amt)}</span></span>
               <span className="mb" style={{ marginLeft: 0 }}><i style={{ width: (l.amt / mx) * 100 + "%", background: l.reg ? "var(--ofx-reg)" : "var(--coral)" }} /></span>
             </button>
           )) : <div className="slip-none">nothing yet 🌿</div>}
           {shown.length < view.lines.length && (
             <button type="button" className="slip-more" onClick={() => setAll(true)} aria-label={`show ${rest.length} more items`}>
-              <span>＋ {rest.length} more</span><span className="ld" /><span className="am">{officeNum(rest.reduce((t, l) => t + l.amt, 0))}</span>
+              <span>＋ {rest.length} more</span><span className="ld" /><span className="am">{officeWhole(rest.reduce((t, l) => t + l.amt, 0))}</span>
             </button>
           )}
           <div className="slip-dsh" />
           <div className="slip-tt"><span>TOTAL</span><span>{fmt(view.total)}</span></div>
           {(view.rows.length > 0 || view.prev > 0) && <div className="slip-vs"><span>vs {prevName}{isNow ? " so far" : ""}</span><span>{view.change === 0 ? "same" : `${view.change > 0 ? "+" : "−"}${Math.round(Math.abs(view.change)).toLocaleString("en-PK")}`} {view.change <= 0 ? "🎉" : "💛"}</span></div>}
-          {view.regTotal > 0 && <div className="slip-vs"><span>↻ regular bills</span><span>{officeNum(view.regTotal)}</span></div>}
+          {view.regTotal > 0 && <div className="slip-vs"><span>↻ regular bills</span><span>{officeWhole(view.regTotal)}</span></div>}
           {view.total > 0 && <>
             <div className="slip-dsh" />
             <div className="slip-sec">PAID WITH</div>
@@ -256,7 +259,7 @@ function Cards({ cards }) {
 const nth = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
 
 /** ↻ Regular bills: what's paid this month (✓) and what usually comes later (☐, with its usual day and last amount). */
-function RegularCard({ regs, isNow, today, onOpen }) {
+function RegularCard({ regs, isNow, today, canMark, onOpen }) {
   const paid = regs.filter((r) => r.paid.length).length, left = regs.length - paid;
   return (
     <div className="td-card sk spx-card" id="regular">
@@ -267,18 +270,18 @@ function RegularCard({ regs, isNow, today, onOpen }) {
         <div className="ofx-chks">
           {regs.slice(0, 5).map((r) => r.paid.length ? (
             <button type="button" key={r.key} className="ofx-chk" onClick={() => onOpen(r.key)} aria-label={`${r.name}: paid, ${fmt(r.amt)}`}>
-              <span className="bx y" aria-hidden="true">✓</span><span className="tx">{r.name} <small>· {format(fromKey(r.paid.map((x) => x.spent_on).sort()[0]), "d MMM")}</small></span><span className="am">{officeNum(r.amt)}</span>
+              <span className="bx y" aria-hidden="true">✓</span><span className="tx">{r.name} <small>· {format(fromKey(r.paid.map((x) => x.spent_on).sort()[0]), "d MMM")}</small></span><span className="am">{officeWhole(r.amt)}</span>
             </button>
           ) : (
             <button type="button" key={r.key} className="ofx-chk no" onClick={() => onOpen(r.key)} aria-label={`${r.name}: not yet${r.usual ? `, usually around the ${nth(r.usual)}` : ""}`}>
-              <span className="bx" aria-hidden="true" /><span className="tx">{r.name} <small>· {isNow ? `usually ~${r.usual ? nth(r.usual) : "?"}` : "not that month"}</small></span><span className="am">~{officeNum(r.last)}</span>
+              <span className="bx" aria-hidden="true" /><span className="tx">{r.name} <small>· {isNow ? `usually ~${r.usual ? nth(r.usual) : "?"}` : "not that month"}</small></span><span className="am">~{officeWhole(r.last)}</span>
             </button>
           ))}
           {regs.length > 5 && <div className="td-sm">＋ {regs.length - 5} more</div>}
         </div>
       </> : <>
         <div className="td-big ofx-none">none yet</div>
-        <div className="ofx-explain">Duo spots a regular bill once the same item comes in 2 of 3 months. Or tap an item on the slip and mark it <b>↻ every month</b>.</div>
+        <div className="ofx-explain">Duo spots a regular bill once the same item comes in 2 of 3 months.{canMark && <> Or tap an item on the slip and mark it <b>↻ every month</b>.</>}</div>
       </>}
     </div>
   );
@@ -343,15 +346,17 @@ function TopCard({ rows, onOpen }) {
 
 /** One item (all its rows this month), with whether it's a regular bill — Duo's guess or your correction — and,
  *  for whoever logs office, the buttons to correct it. Your own rows open the edit sheet. */
-function ItemSheet({ open, onClose, line, info, month, today, me, both, canMark, onMark, onEdit }) {
+function ItemSheet({ open, onClose, line, info, markedBy, month, today, me, both, canMark, onMark, onEdit }) {
+  const { nameOf } = useDuo();
+  const marker = !markedBy || markedBy === me.id ? "you" : nameOf(markedBy);
   const name = line ? (line.misc ? `Misc. × ${line.rows.length}` : line.name) : info?.name || "";
   const rows = line ? [...line.rows].sort((a, b) => b.spent_on.localeCompare(a.spent_on) || Number(b.amount) - Number(a.amount)) : [];
   const mName = format(fromKey(month + "-01"), "MMMM"), misc = line?.misc;
   let note = null;
   if (info && !misc) {
     const usual = info.usual ? `, usually around the ${nth(info.usual)}` : "";
-    note = info.set === true ? <><b>↻ A regular bill</b> — you marked it as coming every month{usual}.</>
-      : info.set === false ? <>You marked it as <b>not a regular bill</b>.</>
+    note = info.set === true ? <><b>↻ A regular bill</b> — {marker} marked it as coming every month{usual}.</>
+      : info.set === false ? <>{marker === "you" ? "You" : marker} marked it as <b>not a regular bill</b>.</>
       : info.auto ? <><b>↻ A regular bill</b> — Duo's guess: it came in {info.seen} of the last 3 months{usual}.</>
       : <>A one-off — Duo hasn't seen it in 2 of the last 3 months.</>;
   }
@@ -394,10 +399,12 @@ function DaySheet({ open, onClose, k, rows, today, me, both, onEdit }) {
 function Item({ x, mine, both, onEdit, day }) {
   const { letterOf, who, accountOf } = useDuo();
   const body = <>
-    <span className="n">{both && <span className={"sp-who " + who(x.user_id)} aria-hidden="true">{letterOf(x.user_id)}</span>}{day ? dayName(x.spent_on) : x.item.trim()}{x.note ? <small> · {x.note}</small> : null}{day && accountOf(x.account_id) ? <small> · {accountOf(x.account_id).name}</small> : null}</span>
-    <span className="a">{officeNum(x.amount)}</span>
+    <span className="n">{both && <span className={"sp-who " + who(x.user_id)} aria-hidden="true">{letterOf(x.user_id)}</span>}{day ? dayName(x.spent_on) : x.item.trim()}{x.note ? <small> · {x.note}</small> : null}{day && accountOf(x.account_id) ? <small> · {accountOf(x.account_id).name}</small> : null}{statementAdded(x) ? <small aria-hidden="true"> · 🧾</small> : null}</span>
+    <span className="a">{officeWhole(x.amount)}</span>
   </>;
-  return mine ? <button type="button" className="of-it" onClick={() => onEdit(x)} aria-label={`${x.item.trim()}, ${officeNum(x.amount)} — change`}>{body}</button>
+  // one a bank statement added has no edit, as on the Wallet (decision 26, 7 Dec): it goes when its statement is taken out
+  if (mine && statementAdded(x)) return <div className="of-it ro" aria-label={`${x.item.trim()}, ${officeWhole(x.amount)} — added by the bank statement`}>{body}</div>;
+  return mine ? <button type="button" className="of-it" onClick={() => onEdit(x)} aria-label={`${x.item.trim()}, ${officeWhole(x.amount)} — change`}>{body}</button>
     : <div className="of-it ro">{body}</div>;
 }
 

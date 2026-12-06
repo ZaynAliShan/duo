@@ -36,8 +36,10 @@ const browser = await chromium.launch();
 const restore = []; // hearts to put back: [entry_id, user_id, wasLoved]
 let fixtureStatement = null;
 async function cleanup() {
-  await admin.from("entries").delete().like("note", "uifeed%");
+  let cid = null; try { cid = zu.couple_id; } catch {} // only the test couple's rows (zu isn't set yet if it crashes early)
+  if (cid) await admin.from("entries").delete().eq("couple_id", cid).like("note", "uifeed%");
   if (fixtureStatement) await admin.from("statements").delete().eq("id", fixtureStatement);
+  if (cid) await admin.from("accounts").delete().eq("couple_id", cid).eq("name", "uifeed Card"); // its own made-up card
   for (const [entry_id, user_id, was, couple_id] of restore) {
     await admin.from("hearts").delete().eq("entry_id", entry_id).eq("user_id", user_id);
     if (was) await admin.from("hearts").insert({ entry_id, user_id, couple_id });
@@ -53,12 +55,21 @@ const { data: zu } = await admin.from("profiles").select("id,couple_id,display_n
 {
   const { data: hu } = await admin.from("profiles").select("id").eq("couple_id", zu.couple_id).neq("id", zu.id).single();
   const { data: cats } = await admin.from("categories").select("id,name").eq("couple_id", zu.couple_id).limit(6);
-  const { data: acct } = await admin.from("accounts").select("id").eq("owner_id", zu.id).eq("archived", false).order("kind").limit(1); // a card when there is one ("card" sorts before "cash")
+  // the statement goes on a made-up card of its own (no balance kept), never on one of Zain's real cards: a statement
+  // there would change that card's balance while the suite runs, and stay if a run died hard
+  for (const t of ["entries", "statements"]) { const { data: old } = await admin.from("accounts").select("id").eq("couple_id", zu.couple_id).eq("name", "uifeed Card");
+    if (old?.length) await admin.from(t).delete().in("account_id", old.map((a) => a.id)); }
+  await admin.from("accounts").delete().eq("couple_id", zu.couple_id).eq("name", "uifeed Card");
+  const { data: fc, error: fcErr } = await admin.from("accounts").insert({ couple_id: zu.couple_id, owner_id: zu.id, name: "uifeed Card", kind: "card", tracked: false, label: "made up", sort: 99 }).select("id").single();
+  if (fcErr) throw fcErr;
+  const acct = [fc];
   const now = Date.now(), ago = (h) => new Date(now - h * 3600e3).toISOString();
   const base = { couple_id: zu.couple_id };
   await admin.from("entries").insert([
     { ...base, user_id: hu.id, kind: "moment", moment_emoji: "☕", moment_tag: "chai time", note: "uifeed chai on the balcony — finally cold enough to sit outside with a blanket, my favourite week of the year", happened_at: ago(0.5) },
     { ...base, user_id: zu.id, kind: "moment", moment_emoji: "🪴", moment_tag: "new plant", note: "uifeed meet Basil, he lives on the window now", happened_at: ago(0.3) },
+    // a check-in's feed marker (Today saves it as a plain "📸 checked in" moment): a post, not a moment (decision 23)
+    { ...base, user_id: hu.id, kind: "moment", moment_emoji: "📸", moment_tag: "checked in", note: "uifeed", happened_at: ago(0.2) },
   ]);
   if (acct?.length && cats?.length) {
     const { data: st, error } = await admin.from("statements").insert({ couple_id: zu.couple_id, account_id: acct[0].id, user_id: zu.id, period_end: new Date(now - 86400e3).toISOString().slice(0, 10), closing_balance: 0 }).select("id").single();
@@ -85,6 +96,19 @@ check(await noSideScroll(zp), "nothing scrolls sideways");
 const posts = await zp.locator(".igpost").count();
 check(posts > 0, `the feed shows posts (${posts})`);
 check(await zp.locator(".fd-dh").first().textContent().then((t) => /Today|Yesterday|day|\d/.test(t)), "posts are grouped under day headings");
+// the "today" note: a check-in is a post but not a moment (decision 23) — worked out from the database like the app does
+{
+  const { data: cp } = await admin.from("couples").select("timezone").eq("id", zu.couple_id).single();
+  const tz = cp?.timezone || "Asia/Karachi", dk = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(t)), todayK = dk(Date.now());
+  const { data: rows } = await admin.from("entries").select("kind,moment_tag,source,happened_at").eq("couple_id", zu.couple_id).gte("happened_at", new Date(Date.now() - 2 * 864e5).toISOString());
+  const t = rows.filter((e) => e.source !== "statement" && dk(e.happened_at) === todayK);
+  const ci = t.filter((e) => e.kind === "moment" && e.moment_tag === "checked in").length, mo = t.filter((e) => e.kind === "moment").length - ci, sp = t.length - mo - ci;
+  const want = [[mo, "moment"], [ci, "check-in"], [sp, "spend"]].filter(([k]) => k).map(([k, w]) => `${k} ${w}${k === 1 ? "" : "s"}`).join(", ");
+  const say = (await zp.locator(".fd-today").innerText()).replace(/\s+/g, " ");
+  check(t.length ? say.includes(`${t.length} ${t.length === 1 ? "post" : "posts"} today`) && say.includes(want) : say.includes("a quiet day"),
+    `the today note counts a check-in as a post, not a moment: "${say}" (want "${want}")`);
+  if (ci) check(say.includes("check-in"), "…and says the check-in on its own");
+}
 
 // stories
 const story = zp.locator(".fd-story:not([disabled])").first();
@@ -135,6 +159,7 @@ if (await st.count()) {
   await zp.waitForTimeout(500);
   const n1 = await st.locator(".fp-n").textContent();
   check(n0.startsWith("1/") && n1.startsWith("2/"), `a statement swipes (${n0} → ${n1})`);
+  check(await st.locator(".ig-menu, .fp-more").count() === 0, "a statement's rows have no ⋯ edit, as on the Wallet (decision 26)");
   await zp.screenshot({ path: `${OUT}/zain_390_statement.png` });
 } else console.log("  · no statement in the feed — carousel not checked");
 

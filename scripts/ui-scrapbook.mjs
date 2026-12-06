@@ -17,6 +17,17 @@ const OUT = new URL("../shots/scrapbook", import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 const env = Object.fromEntries(execSync("npx supabase status -o env", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter((l) => l.includes("=")).map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")]; }));
 const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY || env.SECRET_KEY, { auth: { persistSession: false } });
+// the month of the test couple's newest keepsake (a moment or a check-in), in the couple's time — not a fixed
+// "December", so the suite still passes next month
+const LATEST_MONTH = await (async () => {
+  const uid = (await admin.auth.admin.listUsers({ perPage: 1000 })).data.users.find((u) => u.email === "a@duo.test").id;
+  const { data: p } = await admin.from("profiles").select("couple_id,couples(timezone)").eq("id", uid).single();
+  const tz = p.couples?.timezone || "Asia/Karachi";
+  const { data: m } = await admin.from("entries").select("happened_at").eq("couple_id", p.couple_id).eq("kind", "moment").order("happened_at", { ascending: false }).limit(1);
+  const { data: c } = await admin.from("checkins").select("day").eq("couple_id", p.couple_id).order("day", { ascending: false }).limit(1);
+  const k = [m?.[0] && new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(m[0].happened_at)), c?.[0]?.day].filter(Boolean).sort().at(-1);
+  return new Date((k || new Date().toISOString().slice(0, 10)) + "T12:00:00").toLocaleString("en-US", { month: "long" });
+})();
 
 let fails = 0;
 const check = (ok, msg) => { console.log((ok ? "  ✓ " : "  ✗ ") + msg); if (!ok) fails++; };
@@ -54,7 +65,7 @@ for (const [engine, email, who, sizes] of RUNS) {
     if (w >= 900) check(navText.includes("Our scrapbook"), "the menu says Our scrapbook");
     const start = await where(p); const n = +start.match(/of (\d+)/)[1];
     const latest = await p.evaluate(() => { const t = [...document.querySelectorAll(".sb-base .sb-washi")].map((e) => e.textContent); return t.join(" | "); });
-    check(/December|continued/.test(latest), `opens on the latest page (${start}: ${latest})`);
+    check(new RegExp(`${LATEST_MONTH}|continued`).test(latest), `opens on the latest page — ${LATEST_MONTH} (${start}: ${latest})`);
     await p.screenshot({ path: `${OUT}/${engine}-${who}-${w}-open.png` });
     check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "nothing scrolls sideways");
     if (mobile) {

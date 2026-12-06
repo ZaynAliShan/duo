@@ -135,7 +135,9 @@ try {
   check(await z.locator(".week-tile .wt-bars button").count() === 7 && await z.locator(".week-tile .wt-bars i.on").count() === 1, "seven days, today marked");
   const before = await z.locator(".week-tile .td-sm").innerText();
   await z.locator(".week-tile .wt-bars button").first().click(); await z.waitForTimeout(250);
-  check((await z.locator(".week-tile .td-sm").innerText()).startsWith("Monday"), "tap a day and the line reads that day: " + await z.locator(".week-tile .td-sm").innerText());
+  // (on a Monday the first bar is today, and the line says "today" — date-proof, Reviewer 5)
+  const monIsToday = await z.locator(".week-tile .wt-bars button").first().locator("i.on").count() > 0;
+  check((await z.locator(".week-tile .td-sm").innerText()).startsWith(monIsToday ? "today" : "Monday"), "tap a day and the line reads that day: " + await z.locator(".week-tile .td-sm").innerText());
   await z.locator(".week-tile .wt-bars button").first().click(); await z.waitForTimeout(250);
   check(await z.locator(".week-tile .td-sm").innerText() === before, "tap it again and it's back");
   check(/^Rs [\d,]+$/.test(await z.locator(".week-tile .td-big .roll").getAttribute("aria-label")), "the week's total reads as one amount: " + await z.locator(".week-tile .td-big .roll").getAttribute("aria-label"));

@@ -95,3 +95,22 @@ describe("the Budget page (budget step 2)", () => {
     expect(ids(movedToMore(["today", "spending", "money", "office"], pages))).toEqual(["office"]);
   });
 });
+
+describe("the cycle page's name (decision 2, 6 Dec)", () => {
+  const label = (ctx) => pagesFor(ctx).find((p) => p.id === "cycle").label;
+  it("says My cycle on the phone of the one who logs it, Her cycle on the partner's", () => {
+    expect(label({ cycleMine: true })).toBe("My cycle");
+    expect(label({ cycleMine: true, cycleTheirs: true })).toBe("My cycle"); // (both log: each phone shows its own)
+    expect(label({ cycleTheirs: true })).toBe("Her cycle");
+  });
+  it("says plain Cycle until anyone has logged one (decision 21)", () => {
+    expect(label({ cycleMine: false, cycleTheirs: false })).toBe("Cycle");
+    expect(label({})).toBe("Cycle");
+    expect(NAV.find((p) => p.id === "cycle").label).toBe("Cycle");
+  });
+  it("the tab stays short", () => {
+    const pages = pagesFor({ cycleMine: true });
+    expect(pages.find((p) => p.id === "cycle").tab).toBe("Cycle");
+    expect(ids(tabSlots(pages).more)).toContain("cycle");
+  });
+});

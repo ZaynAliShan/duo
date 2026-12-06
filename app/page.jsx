@@ -9,7 +9,7 @@ function MkCalendars() {
   const [tab, setTab] = useState(0);
   const [pinned, setPinned] = useState(false);
   useEffect(() => {
-    if (pinned) return;
+    if (pinned || matchMedia("(prefers-reduced-motion: reduce)").matches) return; // no flipping by itself under reduce motion
     const t = setInterval(() => setTab((v) => 1 - v), 4200);
     return () => clearInterval(t);
   }, [pinned]);
@@ -53,6 +53,25 @@ const FEATURES = [
     ),
   },
   {
+    key: "feed", e: "📸", name: "Our feed",
+    line: "Your days together, in one little album.",
+    body: "Every expense and moment either of you keeps lands in one feed for just the two of you: stories along the top, a 💛 to tap (or double-tap the picture), and a short post when a bank statement has been read. Check-in photos stay on Today until you've both posted. No strangers, ever.",
+    mock: (
+      <div className="mk mk-feed">
+        <div className="mk-stories">
+          <span className="ring"><span className="av you">H</span></span>
+          <span className="ring"><span className="av him">Z</span></span>
+          <span className="mk-day"><b>Sunday</b>6 moments, 2 spends 🌇</span>
+        </div>
+        <div className="mk-post">
+          <div className="en-top"><span className="av him">Z</span><span className="en-who"><b>Z</b> kept a moment</span><span className="en-time">1h</span></div>
+          <div className="mk-pic"><span>☕</span><small>chai on the roof</small></div>
+          <div className="mk-like">💛 <span>you loved this</span></div>
+        </div>
+      </div>
+    ),
+  },
+  {
     key: "cal", e: "📅", name: "Calendars",
     line: "Two calendars — one for the two of you, one for her.",
     body: "Our Calendar keeps the money and the plans in one month view: what you spent each day, dates, bills, birthdays, trips. Her Cycle is a separate, gentle calendar — private to her unless she chooses to share it.",
@@ -89,10 +108,28 @@ const FEATURES = [
       <div className="mk mk-money">
         <p className="mk-say"><u>This month</u> <u>we</u> <u>spent</u> Rs 52,400.</p>
         <div className="mk-wallet">
-          <div className="mk-wc" style={{ top: 0, background: "#F4D6A8" }}><span>🗂️ Office</span><span>Rs 762,084</span></div>
-          <div className="mk-wc" style={{ top: 24, background: "#CDD3EA" }}><span>👛 Personal</span><span>Rs 14,773</span></div>
+          <div className="mk-wc" style={{ top: 0, background: "#F4D6A8" }}><span>🗂️ Office</span><span>Rs 48,500</span></div>
+          <div className="mk-wc" style={{ top: 24, background: "#CDD3EA" }}><span>👛 Personal</span><span>Rs 12,250</span></div>
         </div>
         <p className="mk-bank">🧾 statement in · <b>adds up ✓</b></p>
+      </div>
+    ),
+  },
+  {
+    key: "budget", e: "🫙", name: "Budget",
+    line: "A plan for each card, in jars on a shelf.",
+    body: "Pick a card, say what the month has to spend, and share it out into jars: food, bills, fun. A jar empties as you spend from that card, so you can see what's left long before payday. Savings jars fill up as money goes in.",
+    mock: (
+      <div className="mk mk-budget">
+        <p className="mk-say"><u>This month</u>, <u>Personal</u> has Rs&nbsp;60,000 to plan.</p>
+        <div className="mk-shelf">
+          {[["🍲", "Food", "2,750", 69, "var(--peach)"], ["🛒", "Groceries", "4,100", 52, "var(--sage)"], ["🛺", "Transport", "2,500", 100, "var(--sky)"]].map(([e, n, left, pct, c]) => (
+            <div key={n} className="mk-bj">
+              <div className="jar"><div className="liquid" style={{ background: c, height: pct + "%" }} /><span className="mk-bj-e">{e}</span></div>
+              <b>{n}</b><small>Rs {left} left</small>
+            </div>
+          ))}
+        </div>
       </div>
     ),
   },
@@ -160,16 +197,16 @@ export default function Landing() {
 
         <div className="desk hi hi-3" aria-hidden="true">
           <div className="phone phone-a">
-            <div className="ph-head"><span className="av you">H</span><span>her phone</span></div>
+            <div className="ph-head"><span className="av you">H</span><span>H’s phone</span></div>
             <div className="entry">
-              {/* each phone shows what the other one added: hers has Z's entry (she taps 💛), his has H's */}
+              {/* each phone shows what the other one added: H's has Z's entry (H taps 💛), Z's has H's */}
               <div className="en-top"><span className="av him">Z</span><span className="en-who"><b>Z</b> added</span><span className="en-time">just now</span></div>
               <div className="en-amt">Rs 800 <small>Food</small></div>
               <div className="en-like"><span className="hb">💛</span><span className="hl">You tapped 💛</span></div>
             </div>
           </div>
           <div className="phone phone-b">
-            <div className="ph-head"><span className="av him">Z</span><span>his phone</span></div>
+            <div className="ph-head"><span className="av him">Z</span><span>Z’s phone</span></div>
             <div className="entry ghost">
               <div className="en-top"><span className="av you">H</span><span className="en-who"><b>H</b> added</span><span className="en-time">just now</span></div>
               <div className="en-amt">Rs 500 <small>Food</small></div>
@@ -194,7 +231,7 @@ export default function Landing() {
 
       <section className="ld-feats">
         <p className="eyebrow rv">what's inside</p>
-        <h2 className="rv">One house, lots of little rooms — here are six.</h2>
+        <h2 className="rv">One house, lots of little rooms — here are eight.</h2>
         <div className="feat-list">
           {FEATURES.map((f, i) => (
             <article key={f.key} className={"feat rv" + (i % 2 ? " flip" : "")} style={{ "--i": i }}>

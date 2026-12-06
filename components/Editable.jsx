@@ -20,8 +20,13 @@ export default function Editable({ value, placeholder, className = "", editing, 
     <Tag ref={ref} className={className + (!value && !editing ? " empty" : "")}
       data-placeholder={placeholder || ""}
       contentEditable={editing ? "true" : "false"} suppressContentEditableWarning
+      // reachable by keyboard too: Tab to it, Enter or Space starts editing (Enter again saves)
+      tabIndex={!editing && !disabled && onStart ? 0 : undefined} role={!editing && !disabled && onStart ? "button" : undefined}
       onClick={(e) => { e.stopPropagation(); if (!editing && !disabled) onStart?.(); }}
-      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+      onKeyDown={(e) => {
+        if (!editing) { if ((e.key === "Enter" || e.key === " ") && !disabled && onStart) { e.preventDefault(); e.stopPropagation(); onStart(); } return; }
+        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+      }}
       onBlur={(e) => { if (editing) onCommit?.(e.currentTarget.textContent.trim()); }} />
   );
 }

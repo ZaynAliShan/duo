@@ -8,7 +8,8 @@ import MiniCal from "@/components/MiniCal";
 import { acctEmoji } from "@/components/AccountForm";
 import { fmt, todayKey, fromKey } from "@/lib/format";
 import { readSheetFile } from "@/lib/sheet";
-import { mapSheet, alreadyIn, officeDays, officeNum, dayName } from "@/lib/office";
+import { fetchAll } from "@/lib/queries/all";
+import { mapSheet, alreadyIn, officeDays, officeWhole, dayName } from "@/lib/office";
 
 const plural = (n) => `${n} ${n === 1 ? "item" : "items"}`;
 const sumOf = (l) => l.reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -28,7 +29,8 @@ export default function OfficeImport() {
   const [err, setErr] = useState(null);
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [existing, setExisting] = useState([]); // your office rows already in Duo, to spot repeats
+  const [existing, setExisting] = useState(null); // your office rows already in Duo, to spot repeats (null = still checking)
+  const [checkErr, setCheckErr] = useState(false); // that check couldn't be done — never claim "none are in Duo"
   const [lastPay, setLastPay] = useState(null);
   const [word, setWord] = useState(null);     // which word is open: day | pay
   const [day, setDay] = useState(null);       // where rows without a usable day go: a day key, or "out"
@@ -40,8 +42,8 @@ export default function OfficeImport() {
 
   useEffect(() => {
     if (!me?.office_on) return;
-    supabase.from("office_expenses").select("spent_on,amount,account_id,created_at").eq("user_id", me.id).order("created_at", { ascending: false }).limit(5000)
-      .then(({ data }) => { setExisting(data || []); setLastPay(data?.[0]?.account_id || null); });
+    fetchAll(() => supabase.from("office_expenses").select("spent_on,amount,account_id,created_at").eq("user_id", me.id).order("created_at", { ascending: false }).order("id"))
+      .then((data) => { setExisting(data); setCheckErr(false); setLastPay(data[0]?.account_id || null); }, () => setCheckErr(true));
   }, [me?.office_on]);
 
   async function pickFile(f) {
@@ -61,7 +63,7 @@ export default function OfficeImport() {
     if (!m) return null;
     const need = m.items.map((x, i) => i).filter((i) => !m.items[i].spent_on || m.items[i].future);
     const dated = m.items.map((x, i) => (need.includes(i) ? null : x));
-    const repeats = alreadyIn(dated.map((x) => x || {}), existing);
+    const repeats = alreadyIn(dated.map((x) => x || {}), existing || []);
     const rows = [];
     m.items.forEach((x, i) => {
       if (repeats.has(i) && !repeatsIn) return;
@@ -75,7 +77,8 @@ export default function OfficeImport() {
   const paidWith = pay !== undefined ? pay : myAccounts.some((a) => a.id === lastPay) ? lastPay : "";
   const acc = myAccounts.find((a) => a.id === paidWith) || null;
   const askOrder = m?.dateOrder === "ask" && !order;   // dates that read both ways: nothing comes in until you say which
-  const blocked = v && ((v.need.length > 0 && !day) || askOrder);
+  const checking = existing === null && !checkErr; // never "none are in Duo" — or a button — before the check is back
+  const blocked = v && ((v.need.length > 0 && !day) || askOrder || checking);
   const both = (ex) => { const p = String(ex).split(/[/.-]/).map(Number), y = p[2] < 100 ? 2000 + p[2] : p[2]; return { dmy: format(new Date(y, p[1] - 1, p[0]), "d MMM"), mdy: format(new Date(y, p[0] - 1, p[1]), "d MMM") }; };
 
   async function bring() {
@@ -95,7 +98,7 @@ export default function OfficeImport() {
   const noDate = v ? v.need.filter((i) => !m.items[i].spent_on).length : 0, ahead = v ? v.need.length - noDate : 0;
   const needWords = v ? [
     noDate && `${noDate} ${noDate === 1 ? "has" : "have"} no date`,
-    ahead && `${ahead} ${ahead === 1 ? "is" : "are"} dated ${v.futureDays.map((k) => format(fromKey(k), "d MMM")).join(", ")}, which hasn't come yet`,
+    ahead && `${ahead} ${ahead === 1 ? "is" : "are"} dated ${v.futureDays.map((k) => format(fromKey(k), "d MMM")).join(", ")}, which ${v.futureDays.length === 1 ? "hasn't" : "haven't"} come yet`,
   ].filter(Boolean).join(" and ") : "";
   const preview = v ? officeDays(v.rows.map((x, i) => ({ ...x, id: i }))) : [];
 
@@ -157,14 +160,18 @@ export default function OfficeImport() {
               </span></span></div>); })()}
           <div className="of-check"><span className="i" aria-hidden="true">✓</span><span><b>Read {plural(m.items.length)}.</b> {m.columns.item ? <>The item from “{m.columns.item}”, </> : null}the amount from “{m.columns.amount}”{m.columns.date ? <>, the day from “{m.columns.date}”</> : null}.</span></div>
           {v.need.length > 0 && <div className="of-check"><span className="i" aria-hidden="true">📅</span><span><b>{needWords}</b> ({fmt(sumOf(v.need.map((i) => m.items[i])))}). <button type="button" className="link-btn" onClick={() => setShowNeed(!showNeed)}>{showNeed ? "hide them" : "see them"}</button>
-            {showNeed && <span className="of-list">{v.need.map((i) => <span key={i}>{m.items[i].item} — {officeNum(m.items[i].amount)}{m.items[i].spent_on ? ` (${format(fromKey(m.items[i].spent_on), "d MMM")})` : ""}</span>)}</span>}</span></div>}
+            {showNeed && <span className="of-list">{v.need.map((i) => <span key={i}>{m.items[i].item} — {officeWhole(m.items[i].amount)}{m.items[i].spent_on ? ` (${format(fromKey(m.items[i].spent_on), "d MMM")})` : ""}</span>)}</span>}</span></div>}
           {m.total && (Math.abs(m.total.amount - v.all) > 1
             ? <div className="of-check"><span className="i" aria-hidden="true">Σ</span><span><b>The sheet's own total says {fmt(m.total.amount)}.</b> All {plural(m.items.length)} add up to {fmt(v.all)} — the sheet's sum probably stops a few rows early.</span></div>
             : <div className="of-check"><span className="i" aria-hidden="true">✓</span><span><b>Matches the sheet's own total,</b> {fmt(m.total.amount)}.</span></div>)}
           {(m.leftOut.length > 0 || m.total || m.skipped > 0) && <div className="of-check"><span className="i" aria-hidden="true">⊘</span><span><b>Left out:</b> {[m.leftOut.length && `the ${m.leftOut.map((h) => `“${h}”`).join(" and ")} column${m.leftOut.length > 1 ? "s" : ""}`, m.total && "the total row", m.skipped && `${m.skipped} row${m.skipped > 1 ? "s" : ""} with no amount`].filter(Boolean).join(", ")}.</span></div>}
-          {v.repeats.size === 0
+          {checking
+            ? <div className="of-check" aria-live="polite"><span className="i" aria-hidden="true">…</span><span>checking which of these are in Duo already…</span></div>
+            : checkErr
+            ? <div className="of-check"><span className="i" aria-hidden="true">⚠</span><span><b>Duo couldn't check for repeats just now</b> — reopen this page in a moment, or look before you bring it in.</span></div>
+            : v.repeats.size === 0
             ? <div className="of-check"><span className="i" aria-hidden="true">✓</span><span><b>None of these are in Duo already.</b></span></div>
-            : <div className="of-check"><span className="i" aria-hidden="true">↺</span><span><b>{v.repeats.size === m.items.length - v.need.length ? "Everything here is in Duo already." : `${plural(v.repeats.size)} look like ones already in Duo`}</b> (same day, same amount){repeatsIn ? " — bringing them in anyway." : " — left out so nothing is counted twice."} <button type="button" className="link-btn" onClick={() => setRepeatsIn(!repeatsIn)}>{repeatsIn ? "leave them out" : "bring them in anyway"}</button></span></div>}
+            : <div className="of-check"><span className="i" aria-hidden="true">↺</span><span><b>{v.repeats.size === m.items.length - v.need.length ? (v.need.length ? "Every dated item here is in Duo already." : "Everything here is in Duo already.") : `${plural(v.repeats.size)} look like ones already in Duo`}</b> (same day, same amount){repeatsIn ? " — bringing them in anyway." : " — left out so nothing is counted twice."} <button type="button" className="link-btn" onClick={() => setRepeatsIn(!repeatsIn)}>{repeatsIn ? "leave them out" : "bring them in anyway"}</button></span></div>}
         </section>
 
         </div><div className="of-right">
@@ -174,7 +181,7 @@ export default function OfficeImport() {
             {preview.slice(0, showAll ? preview.length : 2).map((g) => (
               <div key={g.d} className="of-pv-day">
                 <div className="t"><span>{dayName(g.d)}</span><b>{fmt(g.amt)}</b></div>
-                {g.rows.slice(0, showAll ? g.rows.length : 3).map((x) => <div className={"of-it ro" + (/^misc/i.test(x.item) ? " misc" : "")} key={x.id}><span className="n">{x.item}</span><span className="a">{officeNum(x.amount)}</span></div>)}
+                {g.rows.slice(0, showAll ? g.rows.length : 3).map((x) => <div className={"of-it ro" + (/^misc/i.test(x.item) ? " misc" : "")} key={x.id}><span className="n">{x.item}</span><span className="a">{officeWhole(x.amount)}</span></div>)}
                 {!showAll && g.rows.length > 3 && <div className="say-hint of-more">＋ {g.rows.length - 3} more that day</div>}
               </div>
             ))}
@@ -186,7 +193,7 @@ export default function OfficeImport() {
         <div className="of-links"><button type="button" className="link-btn" onClick={() => fileRef.current?.click()}>choose another file</button><span aria-hidden="true">·</span><Link className="link-btn" href="/office">← not now</Link></div>
         <div className="of-bring">
           <button className="save-btn" disabled={busy || blocked || !v.rows.length} onClick={bring}>
-            {busy ? "bringing it in…" : askOrder ? "say which way your dates go ↑" : blocked ? `${plural(v.need.length)} still need a day ↑` : !v.rows.length ? "nothing new to bring in 💛" : `Bring in ${plural(v.rows.length)} 💛`}
+            {busy ? "bringing it in…" : askOrder ? "say which way your dates go ↑" : checking ? "checking for repeats…" : blocked ? `${plural(v.need.length)} still ${v.need.length === 1 ? "needs" : "need"} a day ↑` : !v.rows.length ? "nothing new to bring in 💛" : `Bring in ${plural(v.rows.length)} 💛`}
           </button>
         </div>
       </>}

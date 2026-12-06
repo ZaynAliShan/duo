@@ -5,7 +5,9 @@ const withSerwist = withSerwistInit({
   swDest: "public/sw.js",
   disable: process.env.NODE_ENV === "development",
   cacheOnNavigation: true,
-  reloadOnOnline: true,
+  // not on every page: a reload when the signal comes back threw away a half-typed ＋ sheet, check-in or note.
+  // Only the "no signal" page reloads itself (app/offline/page.jsx) — the one place that has nothing to lose.
+  reloadOnOnline: false,
 });
 
 const dev = process.env.NODE_ENV === "development";

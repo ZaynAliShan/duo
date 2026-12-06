@@ -86,6 +86,23 @@ describe("every kind of line", () => {
   });
 });
 
+describe("a transfer both cards' statements saved (decision 13)", () => {
+  // Personal → Vault: Personal's statement saved it on 30 Nov, Vault's (before 6 Dec's fix) saved its own copy on 1 Dec
+  const rows = { moves: [
+    { id: "p", kind: "transfer", from_account: "f", to_account: "v", amount: 10000, moved_on: "2026-11-30", statement_id: "sf", created_at: "a", user_id: "z" },
+    { id: "q", kind: "transfer", from_account: "f", to_account: "v", amount: 10000, moved_on: "2026-12-01", statement_id: "sv", created_at: "b", user_id: "z" },
+    { id: "t", kind: "transfer", from_account: "f", to_account: "v", amount: 10000, moved_on: "2026-12-20", created_at: "c", user_id: "z" },
+  ] };
+  const statementAccount = (s) => ({ sf: "f", sv: "v" })[s] || null;
+  it("shows once on each card, with that card's own day", () => {
+    expect(linesOn(card, rows, { ...opts, statementAccount }).map((l) => l.key)).toEqual(["mto", "mpo"]);
+    expect(linesOn(vault, rows, { ...opts, statementAccount }).map((l) => l.key)).toEqual(["mti", "mqi"]);
+  });
+  it("keeps the first copy when it can't tell whose statement is whose", () => {
+    expect(linesOn(vault, rows, opts).map((l) => l.key)).toEqual(["mti", "mpi"]);
+  });
+});
+
 describe("tidyName", () => {
   it("makes shouting readable and leaves the rest alone", () => {
     expect(tidyName("IMTIAZ  SUPER MARKET")).toBe("Imtiaz Super Market");

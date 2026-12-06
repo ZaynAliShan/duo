@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toPosts, byDay, dayLabel, storiesOf, storyQueue, todayCounts, lovedOrder, clip, shortTime, longTime, statementPages, keepSeen } from "../lib/feed.js";
+import { toPosts, byDay, dayLabel, storiesOf, storyQueue, todayCounts, todayWords, lovedOrder, clip, shortTime, longTime, statementPages, keepSeen } from "../lib/feed.js";
 
 const TZ = "Asia/Karachi";
 const NOW = new Date("2026-12-06T12:00:00Z"); // 5 pm Sunday in Karachi
@@ -41,7 +41,16 @@ describe("stories", () => {
     expect(storyQueue(s, "z", null).list.map((m) => m.id)).toEqual([3]);
   });
   it("count today's posts without a statement's rows", () => {
-    expect(todayCounts(entries, TZ, NOW)).toEqual({ posts: 4, moments: 3, spends: 1 });
+    expect(todayCounts(entries, TZ, NOW)).toEqual({ posts: 4, moments: 3, checkins: 0, spends: 1 });
+  });
+  it("count a check-in as a post but not a moment, like the calendar and the scrapbook (decision 23)", () => {
+    const ci = e(7, "2026-12-06T10:00:00Z", { kind: "moment", user_id: "h", moment_emoji: "📸", moment_tag: "checked in" });
+    const old = e(8, "2026-12-05T10:00:00Z", { kind: "moment", user_id: "z", moment_emoji: "📸", moment_tag: "checked in" }); // yesterday's
+    const c = todayCounts([...entries, ci, old], TZ, NOW);
+    expect(c).toEqual({ posts: 5, moments: 3, checkins: 1, spends: 1 });
+    expect(todayWords(c)).toBe("3 moments, 1 check-in, 1 spend");
+    expect(todayWords(todayCounts([ci], TZ, NOW))).toBe("1 check-in");
+    expect(todayWords({ moments: 1, checkins: 2, spends: 0 })).toBe("1 moment, 2 check-ins");
   });
 });
 

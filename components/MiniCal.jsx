@@ -53,7 +53,7 @@ export default function MiniCal({ month, setMonth, today, selected, onPick, allo
       </div>
       <div className="dow"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
       <div className="grid">
-        {Array.from({ length: lead }).map((_, i) => <button key={"b" + i} type="button" className="day other" />)}
+        {Array.from({ length: lead }).map((_, i) => <span key={"b" + i} className="day other" aria-hidden="true" />)}
         {Array.from({ length: days }).map((_, i) => {
           const d = new Date(month.getFullYear(), month.getMonth(), i + 1);
           const k = keyOf(d);

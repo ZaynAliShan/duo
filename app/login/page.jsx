@@ -22,6 +22,8 @@ function LoginInner() {
 
   useEffect(() => {
     try { const e = localStorage.getItem("duo-login-email"); if (e) setEmail(e); } catch {}
+    // /auth/callback sends a link that didn't work back here with ?error=link
+    if (params.get("error") === "link") setErr("that sign-in link didn't work (it may be used or old) — sign in with your email and password 💛");
   }, []);
 
   // only a same-origin path may be the destination — `?next=https://…` is a phishing primitive
@@ -56,14 +58,14 @@ function LoginInner() {
         <h1>duo <span>💛</span></h1>
         <p>Your email and a password — that's the whole door. No verification emails, nothing to wait for.</p>
         <form onSubmit={signIn}>
-          <input className="note-input" type="email" inputMode="email" autoComplete="email" placeholder="you@somewhere.com"
+          <input className="note-input" type="email" inputMode="email" autoComplete="email" placeholder="you@somewhere.com" aria-label="email"
             value={email} onChange={(e) => { setEmail(e.target.value); setOfferCreate(false); }} required />
           <div className="pw-wrap">
-            <input className="note-input" type={show ? "text" : "password"} autoComplete="current-password" placeholder="password (6+ characters)"
+            <input className="note-input" type={show ? "text" : "password"} autoComplete="current-password" placeholder="password (6+ characters)" aria-label="password"
               minLength={6} value={pw} onChange={(e) => { setPw(e.target.value); setOfferCreate(false); }} required />
             <button type="button" className="pw-eye" onClick={() => setShow((v) => !v)} aria-label={show ? "hide password" : "show password"}>{show ? "🙈" : "👀"}</button>
           </div>
-          {err && <div className="kind-msg">{err}</div>}
+          {err && <div className="kind-msg" role="alert">{err}</div>}
           {offerCreate ? (
             <button type="button" className="save-btn" disabled={busy} onClick={createAccount}>{busy ? "creating…" : "Yes, create my account 💛"}</button>
           ) : (

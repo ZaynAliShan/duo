@@ -11,9 +11,10 @@ import { fmt, dayKey, todayKey, fromKey, keyOf, dayNumber, ago } from "@/lib/for
 import { MOODS } from "@/lib/palette";
 import { copy } from "@/lib/copy";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
-import { buildModel, cycleInfo, PHASES } from "@/lib/cycle";
+import { buildModel, cycleInfo, seasonView, PHASES } from "@/lib/cycle";
 import { periodOf, inPeriod, byDay, byCategory, sumOf } from "@/lib/spend";
 import { fetchMoney, trackedOf } from "@/lib/queries/money";
+import { fetchAll } from "@/lib/queries/all";
 import { balanceOf, checkDue } from "@/lib/balance";
 import { walletNames, trackedOwners } from "@/lib/nav";
 import { hourIn, skyOf, GREETINGS, nextThing, inDays } from "@/lib/sky";
@@ -21,6 +22,9 @@ import TodaySky from "@/components/TodaySky";
 import Roll from "@/components/Roll";
 
 const DAYS_BACK = 70;
+
+// a period that was due and isn't logged yet: the cycle page and the calendars say "late", so Today does too
+const lateOf = (T, m) => { const v = seasonView(T, m); return v?.scene === "late" ? { day: v.day, words: v.late ? `period running ${v.late} ${v.late === 1 ? "day" : "days"} late` : "period due today" } : null; };
 
 export default function TodayPage() {
   const { supabase, me, partner, couple, tz, toast, categories, accounts, officeReady } = useDuo();
@@ -42,7 +46,8 @@ export default function TodayPage() {
     if (!couple) return null;
     const [entries, streakDays, checkins, streaks, answers, questions, goals, marks, notes, cycles, pings, office] = await Promise.all([
       supabase.from("entries").select("*").eq("couple_id", couple.id).gte("happened_at", since).order("happened_at", { ascending: false }),
-      supabase.from("entries").select("happened_at").eq("couple_id", couple.id).neq("source", "statement").order("happened_at", { ascending: false }).limit(5000),
+      // every day you logged, paged (one request stops at 1,000 rows, which would cut a long streak short)
+      fetchAll(() => supabase.from("entries").select("happened_at").eq("couple_id", couple.id).neq("source", "statement").order("happened_at", { ascending: false }).order("id")),
       supabase.from("checkins").select("*").eq("couple_id", couple.id).eq("day", today),
       supabase.rpc("checkin_streaks"), // both streaks, computed where all rows are visible (RLS hides the partner's days from us)
       supabase.from("answers").select("*").eq("couple_id", couple.id).eq("day", today),
@@ -55,7 +60,7 @@ export default function TodayPage() {
       // this month's office items, for the Office tile (only once the server has the table and someone logs office)
       officeShown ? supabase.from("office_expenses").select("amount,spent_on").eq("couple_id", couple.id).gte("spent_on", today.slice(0, 7) + "-01").limit(5000) : Promise.resolve({ data: [] }),
     ]);
-    return { entries: must(entries), streakDays: must(streakDays), checkins: must(checkins), streaks: must(streaks), answers: must(answers), questions: must(questions),
+    return { entries: must(entries), streakDays, checkins: must(checkins), streaks: must(streaks), answers: must(answers), questions: must(questions),
       goals: must(goals), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings), office: must(office) };
   }, [today, officeShown]);
 
@@ -108,22 +113,23 @@ export default function TodayPage() {
       let next = base; for (let k = 1; next < T; k++) next = addMonths(base, k);
       const yearly = next.getMonth() === base.getMonth() && next > base;
       const yrs = next.getFullYear() - base.getFullYear();
-      push("💞", yearly ? `${yrs} ${yrs === 1 ? "year" : "years"} of us` : next.getTime() === base.getTime() ? "our anniversary" : "our day this month", next);
+      push("💞", yearly ? `${yrs} ${yrs === 1 ? "year" : "years"} of us` : next.getTime() === base.getTime() ? "our anniversary" : next.getMonth() === T.getMonth() && next.getFullYear() === T.getFullYear() ? "our day this month" : "our day", next);
     }
     d.goals.filter((g) => g.target_date && !g.completed_at).forEach((g) => push(g.emoji, g.name, fromKey(g.target_date)));
     cds.sort((a, b) => a.n - b.n);
-    const teaser = partner ? d.notes.find((n) => n.user_id === partner.id) : null;
+    // an empty sticky (a note just put up, nothing written yet) isn't a note to deliver
+    const teaser = partner ? d.notes.find((n) => n.user_id === partner.id && (n.kind === "list" || n.body?.trim())) : null;
     // your own cycle, if you track one: shown whether or not you share it (the cycle page is under More now)
     let myCyc = null;
-    { const rows = d.cycles.filter((c) => c.user_id === me.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); myCyc = info ? { info, meta: PHASES[info.phase] } : { stale: true }; } }
+    { const rows = d.cycles.filter((c) => c.user_id === me.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); myCyc = info ? { info, meta: PHASES[info.phase], late: lateOf(T, m) } : { stale: true }; } }
     // partner's cycle, if she shares
     let cyc = null;
-    if (partner) { const rows = d.cycles.filter((c) => c.user_id === partner.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); if (info) cyc = { info, meta: PHASES[info.phase] }; } }
+    if (partner) { const rows = d.cycles.filter((c) => c.user_id === partner.id); if (rows.length) { const m = buildModel(rows); const info = cycleInfo(T, m); if (info) cyc = { info, meta: PHASES[info.phase], late: lateOf(T, m) }; } }
     const lastPing = partner ? d.pings.find((p) => p.from_user === partner.id) || null : null;
     const offToday = d.office.filter((x) => x.spent_on === today);
     const office = { total: d.office.reduce((s, x) => s + Number(x.amount), 0), n: offToday.length, today: offToday.reduce((s, x) => s + Number(x.amount), 0) };
     return { week, office, spent, mine, streak, myCi, theirCi, theirPosted, myStreak: streakOf(me.id), theirStreak: partner ? streakOf(partner.id) : 0, q, myA, theirA, cds: cds.slice(0, 4), teaser, cyc, myCyc, lastPing };
-  }, [d, today, me?.id, partner?.id, categories]);
+  }, [d, today, me?.id, partner?.id, categories, couple?.anniversary]);
 
   async function ping(e) {
     if (e?.currentTarget) heartPop(e.currentTarget);
@@ -181,7 +187,7 @@ export default function TodayPage() {
 
   // money: the week is the headline; tap a day's bar to read that day
   const days = view.week.days, max = Math.max(1, ...days.map((x) => x.amt)), sel = days.find((x) => x.k === selDay) || null;
-  const dayLine = sel ? <>{sel.k === today ? "today" : format(fromKey(sel.k), "EEEE")} · <b>{sel.amt ? fmt(sel.amt) : "nothing spent"}</b></>
+  const dayLine = sel ? <>{sel.k === today ? "today" : format(fromKey(sel.k), "EEEE")} · <b>{sel.k > today ? "still to come" : sel.amt ? fmt(sel.amt) : "nothing spent"}</b></>
     : view.week.total ? <>today <b>{fmt(view.spent)}</b>{view.week.top ? <> · mostly {view.week.top.emoji} {view.week.top.name}</> : null}</> : copy.spentNothing;
   const month = format(fromKey(today), "MMMM");
 
@@ -204,7 +210,7 @@ export default function TodayPage() {
             <div className="td-wk wt-bars" role="group" aria-label="this week, day by day — tap a day to read it">
               {days.map((x) => (
                 <button key={x.k} type="button" className={(x.k === today ? "on " : "") + (selDay === x.k ? "sel" : "")} aria-pressed={selDay === x.k}
-                  aria-label={`${format(fromKey(x.k), "EEEE")}: ${x.amt ? fmt(x.amt) : "nothing spent"}`} onClick={() => setSelDay(selDay === x.k ? null : x.k)}>
+                  aria-label={`${format(fromKey(x.k), "EEEE")}: ${x.k > today ? "still to come" : x.amt ? fmt(x.amt) : "nothing spent"}`} onClick={() => setSelDay(selDay === x.k ? null : x.k)}>
                   <i className={x.k === today ? "on" : ""} style={{ height: Math.max(9, Math.round((x.amt / max) * 100)) + "%" }} />{format(fromKey(x.k), "EEEEE")}
                 </button>
               ))}
@@ -245,13 +251,13 @@ export default function TodayPage() {
             <div className="td-cycs">
               {view.myCyc?.stale && <button type="button" className="td-cyc cyc-mine" onClick={() => router.push("/cycle")}>🌸 <b>You</b> · it's been a while — log when your last period started</button>}
               {view.myCyc && !view.myCyc.stale && (
-                <button type="button" className="td-cyc cyc-mine" onClick={() => router.push("/cycle")} aria-label={`Your cycle: ${view.myCyc.meta.name} phase, day ${view.myCyc.info.day} — open your cycle page`}>
-                  {view.myCyc.meta.e} <b>You</b> · {view.myCyc.meta.name.toLowerCase()} phase, day {view.myCyc.info.day} — {view.myCyc.meta.feel}{!me.cycle_shared && <span className="cp-private"> · 🔒 just for you</span>}
+                <button type="button" className="td-cyc cyc-mine" onClick={() => router.push("/cycle")} aria-label={view.myCyc.late ? `Your cycle: day ${view.myCyc.late.day}, ${view.myCyc.late.words} — open your cycle page` : `Your cycle: ${view.myCyc.meta.name} phase, day ${view.myCyc.info.day} — open your cycle page`}>
+                  {view.myCyc.late ? <>⏳ <b>You</b> · day {view.myCyc.late.day} — {view.myCyc.late.words}</> : <>{view.myCyc.meta.e} <b>You</b> · {view.myCyc.meta.name.toLowerCase()} phase, day {view.myCyc.info.day} — {view.myCyc.meta.feel}</>}{!me.cycle_shared && <span className="cp-private"> · 🔒 just for you</span>}
                 </button>
               )}
               {view.cyc && (
                 <button type="button" className="td-cyc cyc-partner" onClick={() => router.push("/cycle")} aria-label={`${pName}'s cycle — see the cycle page`}>
-                  🌸 <b>{first(pName)}</b> · {view.cyc.meta.name.toLowerCase()} phase, day {view.cyc.info.day} — {view.cyc.meta.partner}
+                  🌸 <b>{first(pName)}</b> · {view.cyc.late ? `day ${view.cyc.late.day} — ${view.cyc.late.words}` : <>{view.cyc.meta.name.toLowerCase()} phase, day {view.cyc.info.day} — {view.cyc.meta.partner}</>}
                 </button>
               )}
             </div>
@@ -375,7 +381,7 @@ function Qotd({ q, myA, theirA, today }) {
       <div className="q-text">{q.text}</div>
       {!myA ? (
         <>
-          <input className="note-input" placeholder="your answer…" maxLength={120} value={txt} onChange={(e) => setTxt(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
+          <input className="note-input" placeholder="your answer…" aria-label="your answer" maxLength={120} value={txt} onChange={(e) => setTxt(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
           <button className="q-send" disabled={!txt.trim() || busy} onClick={send}>{partner ? `answer to reveal ${pName}'s 💛` : "answer 💛"}</button>
           <div className="q-hidden">{partner ? copy.qSolo : "your person will see it when they join 💛"}</div>
         </>
@@ -433,7 +439,7 @@ function CheckInSheet({ open, onClose, today, existing }) {
       <input ref={cam} type="file" accept="image/*" capture="user" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { f._src = "cam"; setFile(f); } }} />
       <input ref={gal} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { f._src = "gal"; setFile(f); } }} />
       <div className="mood-row">{MOODS.map((m) => <button key={m} className={"mood-btn" + (mood === m ? " sel" : "")} onClick={() => setMood(m)}>{m}</button>)}</div>
-      <input className="note-input" placeholder="one line about today… (optional)" maxLength={60} value={note} onChange={(e) => setNote(e.target.value)} />
+      <input className="note-input" placeholder="one line about today… (optional)" aria-label="one line about today" maxLength={60} value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="save-btn" disabled={!canSave || busy} onClick={save}>{busy ? "posting…" : existing ? "Update my check-in 💛" : "Check in 💛"}</button>
     </Sheet>
   );

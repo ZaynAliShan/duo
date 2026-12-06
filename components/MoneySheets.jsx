@@ -1,6 +1,6 @@
 "use client";
 import { DESIGNS, NETWORKS } from "./BudgetCard";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { format, startOfMonth, subDays } from "date-fns";
 import Sheet from "./Sheet";
 import MiniCal from "./MiniCal";
@@ -236,7 +236,7 @@ export function MoveSheet({ open, onClose, row, today, mine, startFrom }) {
 /* ---------------------------------------------------------------------------
  * the bank says…  — a typed closing balance, compared with what Duo expected that day
  * ------------------------------------------------------------------------- */
-export function BankSheet({ open, onClose, acct, today, mine, expectedOn }) {
+export function BankSheet({ open, onClose, acct, today, mine, expectedOn, startOn = () => null }) {
   const { supabase, couple, me, toast, tz, categories, officeReady } = useDuo();
   const [v, setV] = useState({ amt: "", day: today, acct: acct?.id });
   const [part, setPart] = useState("amt");
@@ -246,7 +246,7 @@ export function BankSheet({ open, onClose, acct, today, mine, expectedOn }) {
   const set = (p) => setV((x) => ({ ...x, ...p }));
   useEffect(() => { if (open) { setV({ amt: "", day: today, acct: acct?.id }); setPart("amt"); setFix(null); setCat(null); } }, [open, acct?.id]);
   const a = mine.find((x) => x.id === v.acct) || acct;
-  const n = parseOfficeAmount(v.amt);
+  const n = parseOfficeAmount(v.amt) ?? (/^0+(\.0{0,2})?$/.test(String(v.amt).trim()) ? 0 : null); // an emptied account says 0
   const expected = a ? expectedOn(a, v.day) : null;
   const cmp = n != null && expected != null ? compareBank(expected, n) : null;
   const officeOn = officeReady && !!me?.office_on;
@@ -254,21 +254,27 @@ export function BankSheet({ open, onClose, acct, today, mine, expectedOn }) {
   const cats = categories.filter((c) => !c.archived);
   useEffect(() => { setFix(null); setCat(null); }, [cmp?.same, cmp && cmp.diff < 0]);
   async function save() {
-    if (!n) { setPart("amt"); return; }
+    if (n == null) { setPart("amt"); return; }
     if (fix === "general" && !cat) return;
+    const was = startOn(a); // a number for a day before the one the balance follows now is kept, but doesn't take over
     setBusy(true);
-    const { error } = await supabase.from("statements").insert({ couple_id: couple.id, account_id: a.id, user_id: me.id, entered: "typed", period_end: v.day, closing_balance: n });
-    if (error) { setBusy(false); toast("that didn't save — " + error.message); return; }
     // the difference, logged on the bank's day: it shows in Spending / Office / income, and the balance (which
-    // follows the bank from that day on) doesn't count it twice
+    // follows the bank from that day on) doesn't count it twice. It is saved BEFORE the bank's number: a number for
+    // today is "as of now" (decision 28), so only what is saved after it counts on top — the difference is inside it.
     const d = cmp ? Math.abs(cmp.diff) : 0;
-    let e2 = null;
-    if (fix === "office" && d) e2 = (await supabase.from("office_expenses").insert({ couple_id: couple.id, user_id: me.id, item: "Not logged (bank check)", amount: d, account_id: a.id, spent_on: v.day })).error;
-    if (fix === "general" && d) e2 = (await supabase.from("entries").insert({ couple_id: couple.id, user_id: me.id, kind: "expense", amount: Math.max(1, Math.round(d)), category_id: cat, account_id: a.id, note: "not logged (bank check)", happened_at: coupleNoonISO(v.day, tz) })).error;
-    if (fix === "income" && d) e2 = (await supabase.from("income").insert({ couple_id: couple.id, user_id: me.id, account_id: a.id, amount: d, source_label: "Other", note: "from the bank check", received_on: v.day })).error;
+    let e2 = null, made = null;
+    const keep = (r) => { e2 = r.error; if (!r.error && r.data) made = r.data; };
+    if (fix === "office" && d) keep(await supabase.from("office_expenses").insert({ couple_id: couple.id, user_id: me.id, item: "Not logged (bank check)", amount: d, account_id: a.id, spent_on: v.day }).select("id").single().then((r) => ({ ...r, data: r.data && { t: "office_expenses", id: r.data.id } })));
+    if (fix === "general" && d) keep(await supabase.from("entries").insert({ couple_id: couple.id, user_id: me.id, kind: "expense", amount: Math.max(1, Math.round(d)), category_id: cat, account_id: a.id, note: "not logged (bank check)", happened_at: coupleNoonISO(v.day, tz) }).select("id").single().then((r) => ({ ...r, data: r.data && { t: "entries", id: r.data.id } })));
+    if (fix === "income" && d) keep(await supabase.from("income").insert({ couple_id: couple.id, user_id: me.id, account_id: a.id, amount: d, source_label: "Other", note: "from the bank check", received_on: v.day }).select("id").single().then((r) => ({ ...r, data: r.data && { t: "income", id: r.data.id } })));
+    const { error } = await supabase.from("statements").insert({ couple_id: couple.id, account_id: a.id, user_id: me.id, entered: "typed", period_end: v.day, closing_balance: n });
+    if (error) {
+      if (made) await supabase.from(made.t).delete().eq("id", made.id); // nothing half-saved
+      setBusy(false); toast("that didn't save — " + error.message); return;
+    }
     setBusy(false);
     if (e2) toast("the balance is set, but the difference didn't save — " + e2.message);
-    else toast(`${a.name} now follows the bank: ${officeFmt(n)} 💛`);
+    else toast(was && v.day < was ? `saved — ${a.name} still follows the newer number from ${format(fromKey(was), "d MMM")}` : `${a.name} now follows the bank: ${officeFmt(n)} 💛`);
     onClose();
   }
   useTyping(open && part === "amt", v.amt, (amt) => set({ amt }), save);
@@ -279,7 +285,7 @@ export function BankSheet({ open, onClose, acct, today, mine, expectedOn }) {
       <div className="say-wrap">
         <p className="say">
           <span className="say-g">{word("acct", false, "which account — change", `${acctEmoji(a)} ${a.name}`)}:</span>{" the bank says "}
-          {word("amt", !n, "the bank's balance — change", amtWord(v.amt))}{" "}
+          {word("amt", n == null, "the bank's balance — change", amtWord(v.amt))}{" "}
           <span className="say-g">{word("day", false, "which day — change", dayWordOf(v.day, today))}.</span>
         </p>
         {cmp && (cmp.same
@@ -302,8 +308,8 @@ export function BankSheet({ open, onClose, acct, today, mine, expectedOn }) {
         </div>
       </div>
       <div className="sheet-foot">
-        <button className="save-btn" disabled={busy || !n || (fix === "general" && !cat)} onClick={save}>
-          {busy ? "saving…" : !n ? "what does the bank say? ↑" : fix === "general" && !cat ? "what was it? ↑" : "Set the balance 💛"}
+        <button className="save-btn" disabled={busy || n == null || (fix === "general" && !cat)} onClick={save}>
+          {busy ? "saving…" : n == null ? "what does the bank say? ↑" : fix === "general" && !cat ? "what was it? ↑" : "Set the balance 💛"}
         </button>
       </div>
     </Sheet>
@@ -339,7 +345,7 @@ export function CardSheet({ open, onClose, acct, today, mine }) {
   useEffect(() => { if (!open) return; const a = acct || untracked[0] || null; setPick(a?.id || null); load(a); }, [open, acct?.id]);
   const a = cards.find((x) => x.id === pick) || null;
   const name = (f.name || "").trim().replace(/\s+/g, " ").slice(0, 24);
-  const bal = f.bal === "" ? null : parseOfficeAmount(f.bal) ?? (f.bal === "0" ? 0 : undefined);
+  const bal = f.bal === "" ? null : parseOfficeAmount(f.bal) ?? (/^0+(\.0{0,2})?$/.test(String(f.bal).trim()) ? 0 : undefined); // "0", "0.00": an empty card is fine
   const taken = !!name && mine.some((x) => x.id !== pick && x.name.trim().toLowerCase() === name.toLowerCase());
   const ok = name && !taken && bal !== undefined;
   async function save() {
@@ -393,7 +399,7 @@ export function CardSheet({ open, onClose, acct, today, mine }) {
         <div className="cs-bal"><input className="note-input" inputMode="decimal" value={f.bal || ""} placeholder="Rs 0.00" aria-label="starting balance" onChange={(e) => set({ bal: e.target.value.replace(/[^\d.,]/g, "") })} />
           <DateField className="df-small" value={f.on || today} max={today} ariaLabel="the day of that balance" onChange={(k) => k && set({ on: k })} /></div></div>
       {bal === undefined && <div className="tiny">that doesn't look like an amount</div>}
-      <div className="tiny cs-note">Duo counts what you log on this card after that day. Every two weeks it asks for the bank's number again.</div>
+      <div className="tiny cs-note">Duo counts what you log on this card after that day. About once a month it asks for the bank's number again.</div>
       <div className="sheet-foot">
         {a?.tracked && <button className="ms-remove" disabled={busy} onClick={stop}>take it out of the wallet</button>}
         <button className="save-btn" disabled={busy || !ok} onClick={save}>{busy ? "saving…" : !name ? "name it ↑" : a?.tracked ? "Save it 💛" : "Put it in the wallet 💛"}</button>

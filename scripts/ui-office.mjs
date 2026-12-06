@@ -3,14 +3,16 @@
  *  from the ＋ sheet (with paisa), brings in a made-up sheet (a day for the undated rows, a card for all of them),
  *  checks the graph ↔ day link, Misc. folding, editing, removing, moving to General and back, taking the import out,
  *  the CSV download, that household numbers never move, Hamna's read-only view and the laptop quick-add.
- *  Every made-up row is removed and the switch is put back off at the end.
+ *  The couple's own office rows (Zain's real ones since 6 Dec) are kept aside and put back exactly; every made-up row
+ *  is removed and both switches are put back as they were.
  *  Usage: node scripts/ui-office.mjs [baseUrl]   (needs the compose stack + `node scripts/seed-demo.mjs`) */
 const pwDir = process.env.PLAYWRIGHT_DIR;
 const { chromium } = await import(pwDir ? `${pwDir}/node_modules/playwright/index.mjs` : "playwright")
   .catch(() => { console.error("playwright not found — `npm i -D playwright && npx playwright install chromium`, or set PLAYWRIGHT_DIR"); process.exit(2); });
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { navFor } from "./lib/nav-expect.mjs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from "node:fs";
 
 const BASE = process.argv[2] || "http://localhost:3000";
 const OUT = new URL("../shots/office", import.meta.url).pathname;
@@ -55,11 +57,41 @@ const today = dk(Date.now()), month = today.slice(0, 7);
 const usDate = (k) => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}/${k.slice(0, 4)}`;
 const D1 = addDays(today, -3), D2 = addDays(today, -1), FUT = addDays(today, 15);
 
+// The test couple holds Zain's real office rows since 6 Dec (moved there at his request). This suite needs an empty
+// office, so it keeps the couple's rows aside — with a copy on disk in case a run dies hard — runs, and puts them back
+// exactly (same ids, imports, ↻ marks and both office switches) at the end, also after a crash. (Before 6 Dec evening
+// it deleted them for good.)
+const KEEP = `${OUT}/kept-office-rows.json`;
+const all = async (t) => { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await admin.from(t).select("*").eq("couple_id", couple.id).range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } };
+async function putBack(k) {
+  if (!k) return;
+  for (const [id, on] of Object.entries(k.officeOn || {})) await admin.from("profiles").update({ office_on: on }).eq("id", id);
+  if (k.imports.length) { const { error } = await admin.from("office_imports").upsert(k.imports); if (error) throw error; }
+  for (let i = 0; i < k.expenses.length; i += 500) { const { error } = await admin.from("office_expenses").upsert(k.expenses.slice(i, i + 500)); if (error) throw error; }
+  if (k.regulars.length) { const { error } = await admin.from("office_regulars").upsert(k.regulars, { onConflict: "couple_id,name_key" }); if (error) throw error; }
+}
+if (existsSync(KEEP)) { // an earlier run died before putting them back
+  console.log("  (putting back the office rows an earlier run kept aside)");
+  await putBack(JSON.parse(readFileSync(KEEP, "utf8"))); unlinkSync(KEEP);
+}
+const kept = { imports: await all("office_imports"), expenses: await all("office_expenses"), regulars: await all("office_regulars"),
+  officeOn: { [zId]: !!zProf.office_on, [hId]: !!hProf.office_on } };
+writeFileSync(KEEP, JSON.stringify(kept));
+let putBackDone = false;
+async function restoreKept() {
+  if (putBackDone) return; putBackDone = true;
+  await cleanup(); // whatever this run made
+  await putBack(kept); unlinkSync(KEEP);
+  console.log(`  (the couple's ${kept.expenses.length} office rows, ${kept.imports.length} imports and ${kept.regulars.length} ↻ marks are back as they were)`);
+}
+
 async function cleanup() {
   await admin.from("office_regulars").delete().eq("couple_id", couple.id);
   await admin.from("office_imports").delete().eq("couple_id", couple.id);
   await admin.from("office_expenses").delete().eq("couple_id", couple.id);
   await admin.from("entries").delete().eq("couple_id", couple.id).like("note", "uioffice%");
+  { const { data: fcs } = await admin.from("accounts").select("id").eq("couple_id", couple.id).eq("name", "uioffice Card"); // decision 26's made-up card
+    if (fcs?.length) { await admin.from("statements").delete().in("account_id", fcs.map((a) => a.id)); await admin.from("accounts").delete().in("id", fcs.map((a) => a.id)); } }
   await admin.from("profiles").update({ office_on: false }).in("id", [zId, hId]);
 }
 await cleanup();
@@ -82,7 +114,7 @@ const entriesSum = async () => { const { data } = await admin.from("entries").se
 const householdBefore = await entriesSum();
 
 const browser = await chromium.launch();
-async function finish() { await cleanup(); await browser.close(); }
+async function finish() { await restoreKept(); await browser.close(); }
 process.on("uncaughtException", async (e) => { console.error(e.message.split("\n").slice(0, 6).join("\n")); await finish(); process.exit(1); });
 process.on("unhandledRejection", async (e) => { console.error(String(e?.message || e).split("\n").slice(0, 8).join("\n")); await finish(); process.exit(1); });
 const errors = [];
@@ -94,15 +126,24 @@ const zp = await z.newPage(); watch(zp, "zain");
 await login(zp, "a@duo.test"); await calm(zp);
 
 console.log("Zain · 390×844 · switching office on");
-check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Feed|More", "before: Today · Spending · Budget · Feed · More, no Office anywhere");
+// the bar before and after the switch, from the app's own rules and today's data (with a wallet in the bar,
+// Office joins More instead of taking a tab)
+const navBefore = await navFor(admin, zId), navAfter = await navFor(admin, zId, { me: { office_on: true } });
+const movedOut = navBefore.bar.filter((t) => t !== "More" && !navAfter.bar.includes(t)).map((t) => navBefore.pages.find((p) => p.tab === t).label);
+check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === navBefore.bar.join("|") && await zp.locator(".navitem[data-pane='office']").count() === 0,
+  `before: ${navBefore.bar.join(" · ")}, no Office anywhere`);
 await zp.goto(BASE + "/us#settings"); await zp.waitForSelector("#office-switch"); await calm(zp);
 await zp.locator("#office-switch .us-tg").click();
-await zp.waitForSelector(".tabbar .tab[data-pane='office']");
-check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Office|More", "after the switch: Today · Spending · Budget · Office · More");
-await zp.waitForSelector(".moved-note");
-{ const note = await zp.locator(".moved-note").innerText(); check(note.includes("Our feed now live under More"), "a one-time note says Our feed moved under More: " + note.replace(/\s+/g, " ")); }
+await zp.waitForSelector(".navitem[data-pane='office']", { state: "attached" }); await zp.waitForTimeout(400);
+check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === navAfter.bar.join("|"), `after the switch: ${navAfter.bar.join(" · ")}`);
+if (movedOut.length) {
+  await zp.waitForSelector(".moved-note");
+  const note = await zp.locator(".moved-note").innerText(); check(note.includes(`${movedOut.join(" and ")} now ${movedOut.length === 1 ? "lives" : "live"} under More`), `a one-time note says ${movedOut.join(" and ")} moved under More: ` + note.replace(/\s+/g, " "));
+} else { await zp.waitForTimeout(600); check(await zp.locator(".moved-note").count() === 0, "nothing left the bar, so there is no “moved under More” note"); }
 await gotIt(zp);
-await zp.locator(".tabbar .tab[data-pane='office']").click(); await zp.waitForURL("**/office"); await zp.waitForSelector(".of-page"); await calm(zp);
+if (navAfter.bar.includes("Office")) await zp.locator(".tabbar .tab[data-pane='office']").click();
+else { await zp.locator("#moreTab").click(); await zp.waitForSelector(".more-sheet.show"); await zp.locator(".more-sheet .tile", { hasText: "Office" }).click(); }
+await zp.waitForURL("**/office"); await zp.waitForSelector(".of-page"); await calm(zp);
 check((await say(zp)).startsWith("This month the office has cost nothing yet."), "an empty month says so in the sentence");
 check(await zp.locator(".slip-none").count() === 1 && await zp.locator("#days").count() === 0 && await zp.locator(".ofx-first .link-btn", { hasText: "add the first one" }).count() === 1, "an empty month: the slip says nothing yet, no Day by day, and “add the first one”");
 
@@ -249,6 +290,27 @@ await zp.locator(".sheet.show .g-del").first().click();
 const gone = await zp.waitForFunction(() => !document.querySelector(".slip").innerText.includes("Printer paper"), null, { timeout: 5000 }).then(() => true, () => false);
 const { data: pp } = await admin.from("office_expenses").select("id").eq("couple_id", couple.id).eq("item", "uioffice Printer paper");
 check(gone && !pp.length, "…and then it's gone, from the page and the database");
+// decision 26 (7 Dec): an office item a bank statement added has no edit here either, as on the Wallet — made up on a
+// made-up card of its own (no balance kept, never one of Zain's real cards), removed straight after
+{
+  const { data: fc, error: e1 } = await admin.from("accounts").insert({ couple_id: couple.id, owner_id: zId, name: "uioffice Card", kind: "card", tracked: false, label: "made up", sort: 99 }).select("id").single();
+  if (e1) throw e1;
+  const { data: st, error: e2 } = await admin.from("statements").insert({ couple_id: couple.id, account_id: fc.id, user_id: zId, period_end: today, closing_balance: 0 }).select("id").single();
+  if (e2) throw e2;
+  const { error: e3 } = await admin.from("office_expenses").insert({ couple_id: couple.id, user_id: zId, item: "uioffice BANK FEE 1234", amount: 150, account_id: fc.id, spent_on: today, source: "statement", statement_id: st.id });
+  if (e3) throw e3;
+  await zp.reload(); await zp.waitForSelector(".slip-ln"); await calm(zp);
+  await openDay(zp, today);
+  const fee = zp.locator(".sheet.show .of-panel .of-it", { hasText: "BANK FEE" });
+  check(await fee.count() === 1 && await zp.locator(".sheet.show .of-panel button.of-it", { hasText: "BANK FEE" }).count() === 0 && (await fee.innerText()).includes("🧾"),
+    "an item a bank statement added is shown (🧾) but has no edit — as on the Wallet");
+  await zp.screenshot({ path: `${OUT}/statement-item-no-edit.png` });
+  await closeSheet(zp);
+  await admin.from("office_expenses").delete().eq("statement_id", st.id);
+  await admin.from("statements").delete().eq("id", st.id);
+  await admin.from("accounts").delete().eq("id", fc.id);
+  await zp.reload(); await zp.waitForSelector(".slip-ln"); await calm(zp);
+}
 // Paper, pens → General → back to Office
 const paperDay = D2.startsWith(month) ? D2 : null;
 if (paperDay) {
@@ -325,7 +387,8 @@ console.log("Hamna · 1280×800");
 const hc = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const hp = await hc.newPage(); watch(hp, "hamna");
 await login(hp, "b@duo.test"); await calm(hp);
-check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).slice(0, 4).join("|") === "Today|Spending|Budget|Office", "her sidebar: Money holds Spending, Budget and Office");
+{ const side = (await navFor(admin, hId)).side, money = side.slice(0, side.indexOf("Office") + 1);
+  check(side.includes("Office") && (await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).slice(0, money.length).join("|") === money.join("|"), `her sidebar: Money holds ${money.slice(1).join(", ")}`); }
 check(await hp.locator(".office-tile").count() === 1, "her Today has the Office tile too");
 await hp.locator(".side .navitem", { hasText: "Office" }).click(); await hp.waitForSelector(".slip-ln"); await calm(hp);
 check((await hp.locator(".of-whose").innerText()).includes(`${zProf.display_name}'s office money`), "one line says whose page it is");
@@ -367,7 +430,8 @@ await zl.locator(".of-quick .qi").fill("uioffice Toner"); await zl.locator(".of-
 const { data: toner } = await admin.from("office_expenses").select("*").eq("couple_id", couple.id).eq("item", "uioffice Toner");
 check(toner.length === 1 && Number(toner[0].amount) === 2450.75 && toner[0].spent_on === today, "typed with paisa and Enter: Rs 2,450.75 today");
 check(await zl.evaluate(() => document.activeElement?.classList.contains("qi")) && (await zl.locator(".of-quick .qi").inputValue()) === "", "the item box is empty and ready for the next one");
-check((await zl.locator(".slip").innerText()).includes("2,450.75"), "…and it is on the slip at once");
+// the slip shows whole rupees, lines too (decision 3, 6 Dec); the row keeps its paisa (checked just above)
+check((await zl.locator(".slip").innerText()).includes("2,451") && !(await zl.locator(".slip").innerText()).includes("2,450.75"), "…and it is on the slip at once, in whole rupees (Rs 2,451)");
 const qh = await zl.evaluate(() => [...document.querySelectorAll(".of-quick .qi, .of-quick .qa, .of-quick select, .of-quick .qd, .of-quick .qadd")].map((e) => Math.round(e.getBoundingClientRect().height)));
 check(qh.length === 5 && qh.every((h) => h === qh[0]), `every control in the quick-add row is the same height (${qh.join(", ")}px)`);
 const lay = await zl.evaluate(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), say = box(".spx-say"), q = box(".of-quick"), slip = box(".slip"), reg = box("#regular"), mo = box("#months"), d = box("#days");

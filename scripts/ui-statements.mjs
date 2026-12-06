@@ -44,7 +44,26 @@ const zId = users.users.find((u) => u.email === "a@duo.test")?.id, hId = users.u
 if (!zId || !hId) { console.error("seeded users not found — run `node scripts/seed-demo.mjs`"); process.exit(2); }
 const { data: zProf } = await admin.from("profiles").select("*").eq("id", zId).single();
 const cid = zProf.couple_id;
-const { data: card } = await admin.from("accounts").insert({ couple_id: cid, owner_id: zId, name: "uistmt Card", kind: "card", sort: 95, tracked: true, label: "made up", opening_balance: 100, opening_on: "2025-12-31" }).select().single();
+// a crashed run's card goes first (with everything its statements added)
+async function dropCard(id) {
+  const { data: sts } = await admin.from("statements").select("id").eq("account_id", id);
+  const ids = (sts || []).map((s) => s.id);
+  if (ids.length) {
+    await admin.from("entries").update({ statement_id: null, account_id: null }).in("statement_id", ids).neq("source", "statement");
+    for (const t of ["entries", "office_expenses", "income", "account_moves"]) await admin.from(t).delete().in("statement_id", ids);
+  }
+  await admin.from("statements").delete().eq("account_id", id);
+  await admin.from("account_moves").delete().or(`from_account.eq.${id},to_account.eq.${id}`);
+  await admin.from("entries").update({ account_id: null }).eq("account_id", id);
+  await admin.from("accounts").delete().eq("id", id);
+}
+{ const { data: old } = await admin.from("accounts").select("id").eq("couple_id", cid).in("name", ["uistmt Card", "uistmt Two"]); for (const a of old || []) await dropCard(a.id);
+  await admin.from("entries").delete().eq("couple_id", cid).like("note", "uistmt %"); }
+// sort −1: the made-up card is first in the wallet, so it is the one in front (the test couple keeps cards of its own)
+const { data: card } = await admin.from("accounts").insert({ couple_id: cid, owner_id: zId, name: "uistmt Card", kind: "card", sort: -1, tracked: true, label: "made up", opening_balance: 100, opening_on: "2025-12-31" }).select().single();
+// a second made-up card at the back: the transfer to your own name goes here, never onto one of the couple's own cards
+// (with more than one other card Duo asks which — decision 20)
+const { data: card2 } = await admin.from("accounts").insert({ couple_id: cid, owner_id: zId, name: "uistmt Two", kind: "card", sort: 99, tracked: true, label: "made up", opening_balance: 0, opening_on: "2025-12-31" }).select().single();
 const { data: cats } = await admin.from("categories").select("id,name").eq("couple_id", cid).order("sort");
 // logged by hand: the cafe and its fee as one amount, a day after the bank's date, with no card
 const { data: hand } = await admin.from("entries").insert({ couple_id: cid, user_id: zId, kind: "expense", amount: 1220, category_id: cats[0].id, note: "uistmt cafe", happened_at: "2026-01-04T07:00:00Z" }).select().single();
@@ -59,6 +78,7 @@ async function finish() {
   await admin.from("entries").delete().eq("id", hand.id);
   await admin.from("merchant_rules").delete().eq("user_id", zId).in("pattern", ["bluedoorbooks", "greenleafcafe", "patlee"]);
   await admin.from("accounts").delete().eq("id", card.id);
+  if (card2) await dropCard(card2.id);
 }
 
 try {
@@ -77,7 +97,21 @@ try {
   check((await secText(z, 1)).startsWith("3 payments you didn't log"), "3 payments you didn't log: " + await secText(z, 1));
   check((await secText(z, 2)).startsWith("1 came in"), "1 came in");
   check((await z.locator(".st-it", { hasText: "Cash from an ATM" }).innerText()).includes("Cash"), "the ATM line starts as moved to Cash");
+  // the box's header counts them (the ATM line, and the transfer to your own name, which starts as a move): it never says
+  // "will be added as General" over a line that won't be (Reviewer 4)
+  check((await secText(z, 1)).includes("except the 2 marked otherwise"), "the box says the ATM line and the transfer to your name aren't added as General: " + await secText(z, 1));
   await z.screenshot({ path: `${OUT}/review.png`, fullPage: true });
+  console.log("which card? (decision 20)");
+  const ownRow = z.locator("button.st-it", { hasText: "Rs 800" });
+  check((await ownRow.innerText()).includes("which card?"), "the transfer to your own name asks which card (there is more than one other): " + (await ownRow.innerText()).replace(/\s+/g, " "));
+  check(/1 to check first/.test(await z.locator(".st-bar .save-btn").innerText()), "the button waits for it: " + await z.locator(".st-bar .save-btn").innerText());
+  await z.locator(".st-bar .save-btn").click(); await z.waitForTimeout(700);
+  check(await z.locator(".sheet.show .st-big button", { hasText: "uistmt Two" }).count() === 1 && !(await admin.from("statements").select("id").eq("account_id", card.id)).data?.length, "pressing it early saves nothing and opens “which card?”");
+  check((await z.locator(".sheet.show .ms-title").innerText()).includes("Which card?"), "the sheet asks “Which card?”");
+  await z.waitForTimeout(3200); // let the note fade before the picture
+  await z.screenshot({ path: `${OUT}/which-card.png` });
+  await z.locator(".sheet.show .st-big button", { hasText: "uistmt Two" }).click(); await z.waitForTimeout(400);
+  check((await ownRow.innerText()).includes("uistmt Two"), "the card picked shows on the line");
   console.log("What was this?");
   await z.locator("button.st-it", { hasText: "Blue Door Books" }).click(); await z.waitForTimeout(400);
   check((await z.locator(".sheet.show .ms-title").innerText()).includes("What was this?"), "tapping a payment asks what it was");
@@ -85,7 +119,7 @@ try {
   await z.locator(".sheet.show .st-big button", { hasText: "General" }).click(); await z.waitForTimeout(200);
   await z.locator(".sheet.show .st-cats .tile").first().click(); await z.waitForTimeout(400);
   check((await z.locator("button.st-it", { hasText: "Blue Door Books" }).innerText()).includes(cats[0].name), "General → a category, and the label changes in place");
-  check((await secText(z, 1)).includes("except the 1 you changed"), "the box says what you changed");
+  check((await secText(z, 1)).includes("except the 2 marked otherwise"), "a category is still General: the box still counts only those two");
   const bar = await z.locator(".st-bar").innerText();
   check(bar.includes("Rs 1,600") && /Add 4 payments/.test(bar), "the button adds 4 payments and says the card will show Rs 1,600: " + bar.replace(/\s+/g, " "));
   check(await z.evaluate(() => { const b = document.querySelector(".st-bar").getBoundingClientRect(); return b.bottom <= innerHeight; }), "the button stays on screen");
@@ -105,8 +139,12 @@ try {
   check(ents?.length === 1 && Number(ents[0].amount) === 480 && ents[0].category_id === cats[0].id, "Blue Door Books was added as General, in your category");
   check(inc?.length === 1 && Number(inc[0].amount) === 5000, "the money in was added as income");
   check(mv?.length === 2 && mv.some((m) => m.kind === "cash_out" && Number(m.amount) === 1000), "the ATM withdrawal became cash, and the transfer to your name a move");
+  const { data: toTwo } = await admin.from("account_moves").select("kind,amount").eq("statement_id", st.id).eq("to_account", card2.id);
+  check(toTwo?.length === 1 && toTwo[0].kind === "transfer" && Number(toTwo[0].amount) === 800, "…to the card you picked");
   check(acc2?.statement_format === "faysal", "the card now knows it takes Faysal statements");
-  check((await z.locator(".wcard.front .wc-big").innerText()).includes("1,600"), "the wallet follows the bank: about Rs 1,600");
+  // the front card's label says its balance at once (the big number counts up to it)
+  const frontSays = () => z.locator(".wcard.front .wc-hit").getAttribute("aria-label").then((t) => t || "");
+  check((await frontSays()).startsWith("uistmt Card: about Rs 1,600"), "the wallet follows the bank: " + await frontSays());
   check((await z.locator(".wu-sts").innerText()).includes("statement"), "the statement is listed under the card");
   // the latest 3 on the card: your cafe stays one line, now the bank's (set_bank_names), and every line says bank
   const { data: hn } = await admin.from("entries").select("bank_name").eq("id", hand.id).single();
@@ -121,8 +159,10 @@ try {
 
   console.log("Feed");
   await z.goto(BASE + "/feed"); await z.waitForLoadState("networkidle"); await calm(z);
-  const post = z.locator(".st-post").first();
-  check(await post.count() === 1 && (await post.innerText()).includes("1 expense from"), "the Feed shows one card for the statement");
+  const post = z.locator(".st-post", { hasText: "uistmt Card statement" }); // the test couple has statements of its own
+  await post.first().waitFor({ timeout: 8000 }).catch(() => {});
+  const postText = (await post.count()) ? (await post.first().innerText()).replace(/\s+/g, " ") : "";
+  check(await post.count() === 1 && postText.includes("added 1 from your uistmt Card statement") && postText.includes("1 expense"), "the Feed shows one card for the statement: " + postText.slice(0, 90));
 
   console.log("the same file again");
   await wallet(z); await upload(z, fakeFaysal({ holder: (zProf.display_name || "Zain").toUpperCase() + " RIVERS" }));
@@ -135,7 +175,7 @@ try {
   await z.locator(".wu-st .link-btn", { hasText: "remove" }).first().click(); await z.locator(".wu-st .link-btn", { hasText: "really" }).click(); await z.waitForTimeout(1500);
   const [{ data: h2 }, { data: left }, { data: stGone }] = await Promise.all([admin.from("entries").select("statement_id,account_id,amount").eq("id", hand.id).single(), admin.from("entries").select("id").eq("note", "Blue Door Books").eq("user_id", zId), admin.from("statements").select("id").eq("account_id", card.id)]);
   check(!stGone?.length && !left?.length && h2?.statement_id === null && h2?.account_id === null, "removing it takes out what it added and puts your cafe back as it was");
-  check((await z.locator(".wcard.front .wc-big").innerText()).includes("100"), "the balance goes back to the starting one");
+  check((await z.locator(".wcard.front .wc-hit").getAttribute("aria-label")).startsWith("uistmt Card: about Rs 100"), "the balance goes back to the starting one");
 
   console.log("same one?");
   // a near miss of yours (the books: Rs 30 less, three days late, no card) and one your partner logged with no card (the ATM cash, exact)
@@ -176,6 +216,9 @@ try {
   await z.locator(".sheet.show .st-big button", { hasText: "No, a different payment" }).click(); await z.waitForTimeout(400);
   check((await secText(z, 0)).startsWith("2 checked"), "both answered: " + await secText(z, 0));
   check((await secText(z, 1)).startsWith("2 you already logged") && (await secText(z, 2)).startsWith("2 payments you didn't log"), "yes joins “already logged”, no joins “didn't log”: " + await secText(z, 1) + " · " + await secText(z, 2));
+  check(/1 to check first/.test(await z.locator(".st-bar .save-btn").innerText()), "the transfer to your name still waits for its card: " + await z.locator(".st-bar .save-btn").innerText());
+  await z.locator("button.st-it", { hasText: "Rs 800" }).click(); await z.waitForTimeout(400);
+  await z.locator(".sheet.show .st-big button", { hasText: "uistmt Two" }).click(); await z.waitForTimeout(400);
   check(/Add 3 payments/.test(await z.locator(".st-bar .save-btn").innerText()), "the button is back: " + await z.locator(".st-bar .save-btn").innerText());
   await z.screenshot({ path: `${OUT}/same-done.png`, fullPage: true });
   await z.locator(".st-bar .save-btn").click(); await z.waitForURL(/\/accounts$/, { timeout: 20000 }); await z.waitForTimeout(1200);

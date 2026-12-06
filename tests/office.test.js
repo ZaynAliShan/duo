@@ -225,3 +225,14 @@ describe("↻ regular bills", () => {
     expect(t.regular).toBe(false); expect(t.usual).toBe(1); expect(t.last).toBe(6800); // only this month: its own day and amount
   });
 });
+
+describe("the Office page shows whole rupees (decision 3, 6 Dec)", () => {
+  it("rounds lines the same way as the totals", async () => {
+    const { officeWhole } = await import("../lib/office.js");
+    expect(officeWhole(3411.19)).toBe("3,411");
+    expect(officeWhole(3411.5)).toBe("3,412");
+    expect(officeWhole(3000)).toBe("3,000");
+    expect(officeWhole(0.4)).toBe("0");
+    expect(officeWhole(null)).toBe("0");
+  });
+});

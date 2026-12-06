@@ -12,7 +12,7 @@ import { fmt, fmtShort, dayKey, todayKey, fromKey, coupleNoonISO } from "@/lib/f
 import { CAT_COLORS } from "@/lib/palette";
 import { trackedOf, fetchMoney } from "@/lib/queries/money";
 import { balanceOf } from "@/lib/balance";
-import { monthOf, shiftMonth, planFor, cameIn, spentBy, savedBy, picture, paceOf, perDay, suggestionsFor, labelFit, budgetCards, monthsFor, untagged, ceilingFor, roomFor } from "@/lib/budget";
+import { monthOf, shiftMonth, planFor, cameIn, spentBy, savedBy, picture, paceOf, perDay, suggestionsFor, labelFit, budgetCards, monthsFor, untagged, ceilingFor, roomFor, paidOut } from "@/lib/budget";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"];
 /** one key on an amount: whole rupees, at most 10 digits, never a leading zero */
@@ -36,7 +36,7 @@ export default function BudgetPage() {
   const tracked = useMemo(() => trackedOf(accounts), [accounts]);
   const trackedKey = tracked.map((a) => `${a.id}:${a.opening_on}:${a.opening_balance}`).join(",");
   const [view, setView] = useState(now);
-  const since = [view, shiftMonth(now, -3)].sort()[0], moneySince = [view, shiftMonth(now, -1)].sort()[0];
+  const since = [view, shiftMonth(now, -3)].sort()[0], moneySince = [shiftMonth(view, -1), shiftMonth(now, -1)].sort()[0]; // the month before the one on show, for "came in"
   const [d, refresh, error] = useLive(["budget_months", "budget_lines", "entries", "goal_contributions", "goals", "categories", "accounts", "income", "account_moves", "statements", "office_expenses"], async () => {
     if (!couple || !budgetReady) return null;
     const none = Promise.resolve([]);
@@ -53,10 +53,10 @@ export default function BudgetPage() {
       // what's in each card that keeps a balance (the ceiling for its money to plan)
       moneyReady && tracked.length ? fetchMoney(supabase, couple, tracked, { tz, month: now.slice(0, 7), officeReady }) : Promise.resolve(null),
     ]);
-    const balances = {};
-    if (money) for (const a of tracked) balances[a.id] = balanceOf(a, money)?.amount ?? null;
+    const balances = {}, outNow = {}; // outNow: Office and moves out of each card this month (added back to its ceiling)
+    if (money) for (const a of tracked) { balances[a.id] = balanceOf(a, money)?.amount ?? null; outNow[a.id] = paidOut(now, money, a.id).total; }
     return {
-      months, lines, goals: must(goals), income, moves, balances,
+      months, lines, goals: must(goals), income, moves, balances, outNow, statements: money?.statements || null,
       entries: entries.map((e) => ({ ...e, k: dayKey(e.happened_at, tz) })).filter((e) => e.k >= since),
       contribs: contribs.map((c) => ({ ...c, k: dayKey(c.created_at, tz) })),
     };
@@ -93,7 +93,7 @@ function Plans({ d, today, view, setView, refresh }) {
     if (!card) return null;
     const plan = planFor(card.id, view, data, today, tz), last = planFor(card.id, shiftMonth(view, -1), data, today, tz);
     const pic = picture(plan, spentBy(view, d.entries, card.id), savedBy(view, d.contribs, card.id), categories);
-    const pace = paceOf(today, view), rows = { income: d.income, moves: d.moves };
+    const pace = paceOf(today, view), rows = { income: d.income, moves: d.moves, statements: d.statements };
     return { plan, last, pic, pace, per: perDay(pic, pace), came: cameIn(view, rows, card.id), cameLast: cameIn(shiftMonth(view, -1), rows, card.id) };
   }, [card, view, data, d, categories, today, tz]);
 
@@ -110,13 +110,13 @@ function Plans({ d, today, view, setView, refresh }) {
   const { plan, last, pic, pace, per, came, cameLast } = all;
   const owner = nameOf(card.owner_id);
   const balance = d.balances?.[card.id] ?? null;
-  const ceiling = ceilingFor(card, balance, spentBy(now, d.entries, card.id).total);
+  const ceiling = ceilingFor(card, balance, spentBy(now, d.entries, card.id).total + (d.outNow?.[card.id] || 0));
   const unknownBalance = card.kind !== "cash" && balance == null;
   const finished = () => toast(`${monthName(view)} is finished — it can't change now 💛`);
 
   // the shelves: this month shows every live category and every jar that isn't full (planned or not); a finished
   // month shows what was planned and what was spent
-  const spentNow = spentBy(view, d.entries, card.id).byCategory;
+  const spentNow = spentBy(view, d.entries, card.id).byCategory, savedNow = savedBy(view, d.contribs, card.id).byGoal;
   const cats = categories.filter((c) => !c.archived);
   const every = (past
     ? [...pic.everyday, ...cats.filter((c) => !pic.everyday.some((l) => l.id === c.id) && spentNow[c.id]).map((c) => ({ key: "category:" + c.id, kind: "category", id: c.id, name: c.name, emoji: c.emoji, plan: 0, done: Number(spentNow[c.id]) }))]
@@ -124,7 +124,7 @@ function Plans({ d, today, view, setView, refresh }) {
       ...pic.everyday.filter((l) => !cats.some((c) => c.id === l.id))]
   ).map((l) => ({ ...l, color: catColor(categories.find((c) => c.id === l.id), Math.max(0, cats.findIndex((c) => c.id === l.id))) }));
   const open = d.goals.filter((g) => !g.completed_at);
-  const saves = (past ? pic.savings : [...open.map((g) => pic.savings.find((l) => l.id === g.id) || { key: "goal:" + g.id, kind: "goal", id: g.id, name: g.name, emoji: g.emoji, plan: 0, done: 0 }), ...pic.savings.filter((l) => !open.some((g) => g.id === l.id))])
+  const saves = (past ? pic.savings : [...open.map((g) => pic.savings.find((l) => l.id === g.id) || { key: "goal:" + g.id, kind: "goal", id: g.id, name: g.name, emoji: g.emoji, plan: 0, done: Number(savedNow[g.id] || 0) }), ...pic.savings.filter((l) => !open.some((g) => g.id === l.id))])
     .map((l) => ({ ...l, color: "var(--bud-save)" }));
   const scale = Math.max(pic.total || 0, pic.planned, 1);
   const words = [...every, ...saves].map(jarWords);
@@ -160,7 +160,7 @@ function Plans({ d, today, view, setView, refresh }) {
                 : pic.unplanned > 0 ? <><b>{fmt(pic.unplanned)}</b> not planned yet</>
                 : pic.unplanned < 0 ? <span className="bud-ov">{fmt(-pic.unplanned)} more than this card has to plan</span>
                 : <b>every rupee has a job ✓</b>}
-              {pic.left != null && <> · <b>{fmt(pic.left)}</b> left</>}
+              {pic.left != null && (pic.left >= 0 ? <> · <b>{fmt(pic.left)}</b> left</> : <> · <b>{fmt(-pic.left)}</b> past the money to plan</>)}
               {ceiling != null && plan.total != null && plan.total > ceiling && <> · <span className="bud-ov">more than {card.name} has now (about {fmt(ceiling)})</span></>}
               {pace.toGo > 0 && <> · {pace.toGo === 1 ? "last day" : `${pace.toGo} days to go`}</>}
               {per != null && <> · about {fmt(per)} a day for everyday things</>}
@@ -267,9 +267,9 @@ function Deck({ cards, front, onPick, totals, nameOf }) {
 
   const nudge = (id) => { if (calm()) return; const r = restOf(id); els.current[id]?.animate([{ transform: r }, { transform: `${r === "none" ? "" : r} translateY(-6px)` }, { transform: r }], { duration: 300 }); };
   return (
-    <div className={"bud-cards" + (desk ? " bud-col" : "")} ref={box} style={{ height }} role="list" aria-label="your cards — tap one to see its plan">
+    <div className={"bud-cards" + (desk ? " bud-col" : "")} ref={box} style={{ height }} role="group" aria-label="the cards — tap one to see its plan">
       {w > 0 && order.map((c) => (
-        <button key={c.id} type="button" role="listitem" ref={(el) => { els.current[c.id] = el; }}
+        <button key={c.id} type="button" ref={(el) => { els.current[c.id] = el; }}
           className={"bcard" + (c.id === front ? (desk ? " sel" : " front") : "")} aria-current={c.id === front || undefined}
           style={{ top: pos[c.id].top, zIndex: pos[c.id].z, transform: restOf(c.id) }}
           aria-label={`${cardTitle(c, nameOf(c.owner_id))}: ${totals[c.id] == null ? "no plan yet" : fmt(totals[c.id]) + " to plan"}${c.id === front ? "" : " — show its plan"}`}
@@ -390,6 +390,9 @@ function Picks({ picks, setAmt }) {
 }
 
 function TotalSheet({ open, onClose, month, title, plan, last, came, cameLast, card, ceiling, balance, unknown, planned, onSave }) {
+  const { me, nameOf } = useDuo();
+  // only the card's owner can keep a balance for it: the partner is told who can
+  const keeper = card?.owner_id && card.owner_id !== me?.id ? `${nameOf(card.owner_id)} can keep` : "keep";
   const [busy, setBusy] = useState(false);
   const saveRef = useRef(null);
   const [amt, setAmt, keys] = useAmount(open, plan.total, () => saveRef.current?.());
@@ -408,10 +411,10 @@ function TotalSheet({ open, onClose, month, title, plan, last, came, cameLast, c
     <Sheet open={open} onClose={onClose} className="add-sheet bud-sheet">
       <p className="say">In {monthName(month)}, {title} has <span className={"say-w on" + (amt ? "" : " empty")}><span className="num">{amt ? fmt(n) : "Rs …"}</span></span> to plan.</p>
       <p className={"say-hint" + (tooMuch || tooLittle ? " bud-warn" : "")} aria-live="polite">
-        {tooMuch ? `that's more than ${card.name} has — about ${fmt(ceiling)} (what's in it now, plus what it already paid this month)`
+        {tooMuch ? `that's more than ${card.name} has — about ${fmt(ceiling)} (what's in it now, plus what it already paid or moved out this month)`
           : tooLittle ? `this card's jars already hold ${fmt(planned)} — lower a jar first`
-          : ceiling != null ? `${card.name} has about ${fmt(balance)} in it now${ceiling > Math.floor(balance) ? `, and has paid ${fmt(ceiling - Math.floor(balance))} this month` : ""}`
-          : unknown ? `Duo doesn't know what's in ${card.name} — keep a balance for it on the Wallet to keep this in step`
+          : ceiling != null ? `${card.name} ${balance < 0 ? `is about ${fmt(-balance)} below zero now` : `has about ${fmt(balance)} in it now`}${ceiling > 0 && ceiling > Math.floor(balance) ? `, and has paid or moved out ${fmt(ceiling - Math.floor(balance))} this month` : ""}`
+          : unknown ? `Duo doesn't know what's in ${card.name} — ${keeper} a balance for it on the Wallet to keep this in step`
           : fits.length ? "to start from" : ""}</p>
       <Picks picks={fits} setAmt={setAmt} />
       {keys}
@@ -423,7 +426,7 @@ function TotalSheet({ open, onClose, month, title, plan, last, came, cameLast, c
 }
 
 function LineSheet({ open, onClose, target, month, card, pic, last, d, onSave, onRenamed, onNeedTotal }) {
-  const { categories, couple } = useDuo();
+  const { categories, couple, tz } = useDuo();
   const [busy, setBusy] = useState(false);
   const saveRef = useRef(null);
   const line = target ? [...pic.everyday, ...pic.savings].find((l) => l.key === target.key) : null;
@@ -435,12 +438,12 @@ function LineSheet({ open, onClose, target, month, card, pic, last, d, onSave, o
 
   const picks = useMemo(() => {
     if (!target) return [];
-    const started = monthOf(dayKey(couple.created_at, "UTC"));
+    const started = monthOf(dayKey(couple.created_at, tz));
     const months = [1, 2, 3].map((i) => shiftMonth(month, -i)).filter((m) => m >= started);
     const past = months.map((m) => (target.kind === "goal" ? savedBy(m, d.contribs, card.id).byGoal[target.id] : spentBy(m, d.entries, card.id).byCategory[target.id]) || 0);
     const lastLine = last.lines.find((l) => l.key === target.key);
     const savedSoFar = goal ? d.contribs.filter((c) => c.goal_id === goal.id && c.k < month).reduce((s, c) => s + Number(c.amount), 0) : 0;
-    const label = { "last-plan": `${prevName}'s plan`, "last-month": target.kind === "goal" ? `put in during ${prevName}` : `spent in ${prevName}`, usual: "your usual (3 months)",
+    const label = { "last-plan": `${prevName}'s plan`, "last-month": target.kind === "goal" ? `put in during ${prevName}` : `spent in ${prevName}`, usual: `your usual (${past.length} months)`,
       need: goal?.target_date ? `to reach it by ${format(fromKey(goal.target_date), "MMMM")}` : "" };
     return suggestionsFor(month, { lastPlan: lastLine?.amount, past, goal, savedSoFar }).map((s) => ({ label: label[s.key], amount: s.amount }));
   }, [target?.key, card.id, d, last, month]);

@@ -9,7 +9,7 @@ import DateField from "@/components/DateField";
 import { fetchGoals } from "@/lib/queries/goals";
 import { fmt, parseAmount } from "@/lib/format";
 import { paceLine } from "@/lib/pace";
-import { jarStatus, fullBy, thisMonth, sharesBy, ringSegments, kRs, dreamLine } from "@/lib/goals";
+import { jarStatus, fullBy, thisMonth, sharesBy, ringSegments, rsK, dreamLine, quickAdds } from "@/lib/goals";
 import { GOAL_COLORS, GOAL_EMOJIS, BUCKET_EMOJIS } from "@/lib/palette";
 import { copy } from "@/lib/copy";
 
@@ -44,7 +44,7 @@ export default function GoalsPage() {
   }
   const addRow = (
     <div className="gl-addrow">
-      <input className="note-input" placeholder="add a dream…" maxLength={40} value={newDream} onChange={(e) => setNewDream(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDream()} />
+      <input className="note-input" placeholder="add a dream…" aria-label="a new dream" maxLength={40} value={newDream} onChange={(e) => setNewDream(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDream()} />
       <button onClick={addDream}>add ✨</button>
     </div>
   );
@@ -143,7 +143,9 @@ function Hub({ d, go }) {
   const { tz } = useDuo();
   const { jars, bucket, contribs } = d;
   const saved = jars.reduce((s, g) => s + g.saved, 0), target = jars.reduce((s, g) => s + g.target, 0);
-  const pct = target ? Math.min(100, Math.round((saved / target) * 100)) : 0;
+  // the ring counts each jar up to its own target (like ringSegments), so an overfull jar can't make 100% while another is empty
+  const filled = jars.reduce((s, g) => s + Math.min(g.saved, g.target), 0);
+  const pct = target ? (filled >= target ? 100 : Math.min(99, Math.round((filled / target) * 100))) : 0;
   const month = thisMonth(contribs, tz);
   const done = bucket.filter((b) => b.done_at).length;
   const line = dreamLine(bucket);
@@ -154,7 +156,7 @@ function Hub({ d, go }) {
 
       <section className="gl-hero gl-in" aria-label="In the jars">
         <div className="gl-hero-top">
-          <Ring segs={ringSegments(jars)} track="rgba(255,255,255,.6)"><b><CountUp n={pct} delay={150} />%</b><small>of {kRs(target)}</small></Ring>
+          <Ring segs={ringSegments(jars)} track="rgba(255,255,255,.6)"><b><CountUp n={pct} delay={150} />%</b><small>of {rsK(target)}</small></Ring>
           <div className="gl-hero-num">
             <div className="lbl">In the jars</div>
             <div className="v"><CountUp n={saved} f={money} delay={150} /></div>
@@ -178,7 +180,7 @@ function Hub({ d, go }) {
                 <div className="gl-tile-top"><JarArt g={g} delay={300 + i * 120} /><span className="p"><CountUp n={g.pct} delay={300 + i * 120} />%</span></div>
                 <div className="nm">{g.emoji} {g.name}</div>
                 <Chip g={g} />
-                <div className="amt">{kRs(g.saved)} <span>of {kRs(g.target)}</span></div>
+                <div className="amt">{rsK(g.saved)} <span>of {rsK(g.target)}</span></div>
                 <div className="when">{g.pct >= 100 ? "you two did it 🎉" : fullBy(g) ? <>full {fullBy(g)} at this pace</> : "the first drop starts the clock 💛"}</div>
               </div>
             ))}</div>
@@ -210,7 +212,7 @@ function AddedBy({ uid }) {
 
 function JarCard({ g, i = 0, onAdd, onEdit, onHistory }) {
   const { me, nameOf } = useDuo();
-  const left = Math.max(0, g.target - g.saved), full = g.pct >= 100, by = fullBy(g);
+  const left = Math.max(0, g.target - g.saved), full = g.pct >= 100, by = fullBy(g), quick = quickAdds(g.target, g.saved);
   const last = g.hist.slice(0, 3);
   return (
     <article className="gl-jarcard gl-in" style={{ "--gc": g.color, "--i": i }}>
@@ -237,8 +239,9 @@ function JarCard({ g, i = 0, onAdd, onEdit, onHistory }) {
       {!full && (
         <div className="gl-add">
           <div className="gl-seg" role="group" aria-label="quick amounts">
-            {[1000, 5000, 10000].map((a) => <button key={a} className="contrib" onClick={() => onAdd(a)}>+{kRs(a)}</button>)}
-            {left > 0 && left <= 2000000 && <button className="contrib fill" onClick={() => onAdd(left)}>fill it 🎉</button>}
+            {/* capped at what's left: only steps below it, and "fill it" for the rest (decision 22) */}
+            {quick.steps.map((a) => <button key={a} className="contrib" onClick={() => onAdd(a)}>+{rsK(a)}</button>)}
+            {quick.fill && <button className="contrib fill" onClick={() => onAdd(quick.fill)}>fill it 🎉</button>}
           </div>
           <button className="contrib other" onClick={() => onAdd(null)}>＋ Add to the jar</button>
         </div>
@@ -371,8 +374,8 @@ function ContributeSheet({ item, onClose }) {
     <Sheet open={!!g} onClose={onClose}>
       <h3 className="c-title">Add to {g?.name} {g?.emoji}</h3>
       <div className="chip-row">{[1000, 2500, 5000, 10000].map((a) => <button key={a} className={"chip" + (n === a ? " sel" : "")} onClick={() => setAmt(String(a))}>Rs {a.toLocaleString("en-PK")}</button>)}</div>
-      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="or type any amount (Rs)" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
-      <input className="note-input" placeholder="a little note… (optional)" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
+      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="or type any amount (Rs)" aria-label="amount in rupees" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
+      <input className="note-input" placeholder="a little note… (optional)" aria-label="a little note" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
       {ask && <><div className="sheet-label">from which card?</div>
         <div className="chip-row" role="radiogroup" aria-label="from which card">{myAccounts.map((a) => (
           <button key={a.id} type="button" role="radio" aria-checked={from === a.id} className={"chip" + (from === a.id ? " sel" : "")} onClick={() => setFrom(a.id)}>{acctEmoji(a)} {a.name}</button>))}</div></>}
@@ -404,8 +407,8 @@ function ContribEditSheet({ item, onClose }) {
   return (
     <Sheet open={!!c} onClose={onClose}>
       <h3 className="c-title">Fix this contribution ✏️<small>{g ? ` · ${g.name} ${g.emoji}` : ""}</small></h3>
-      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="amount (Rs)" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
-      <input className="note-input" placeholder="a little note… (optional)" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
+      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="amount (Rs)" aria-label="amount in rupees" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
+      <input className="note-input" placeholder="a little note… (optional)" aria-label="a little note" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="save-btn" disabled={n == null || busy} onClick={save}>Save 💛</button>
       <button className="g-del" onClick={del}>{armed ? "really take it out of the jar? tap again 🥺" : "🗑 remove this contribution"}</button>
     </Sheet>
@@ -444,9 +447,9 @@ function GoalSheet({ g, onClose, count }) {
   return (
     <Sheet open={open} onClose={onClose}>
       <h3 className="c-title">{g ? `Edit ${g.name} ${g.emoji}` : "Start a new jar 🫙"}</h3>
-      <input className="note-input" placeholder="what are you two saving for?" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="note-input" placeholder="what are you two saving for?" aria-label="what the jar is for" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
       <div className="chip-row">{GOAL_EMOJIS.map((e) => <button key={e} className={"chip" + (emoji === e ? " sel" : "")} style={{ fontSize: 17 }} onClick={() => setEmoji(e)}>{e}</button>)}</div>
-      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="target amount (Rs)" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
+      <input className="note-input amt-input" type="text" inputMode="numeric" pattern="[0-9]*" placeholder="target amount (Rs)" aria-label="target amount in rupees" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, "").slice(0, 9))} />
       <div className="row2"><span className="sheet-label" style={{ alignSelf: "center", margin: 0, flex: "0 0 auto" }}>by when? (optional)</span><DateField value={date} clearable placeholder="no date" ariaLabel="by when?" onChange={setDate} /></div>
       <div className="color-row">{GOAL_COLORS.map((c) => <button key={c} className={"color-dot" + (color === c ? " sel" : "")} style={{ background: c }} aria-label="Jar color" onClick={() => setColor(c)} />)}</div>
       <button className="save-btn" disabled={!valid || busy} onClick={save}>Save the jar 💛</button>

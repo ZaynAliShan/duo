@@ -13,9 +13,33 @@ const OUT = new URL("../shots", import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 const env = Object.fromEntries(execSync("npx supabase status -o env", { encoding: "utf8" }).split("\n").filter((l) => l.includes("=")).map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")]; }));
 const admin = createClient(env.API_URL, env.SERVICE_ROLE_KEY || env.SECRET_KEY, { auth: { persistSession: false } });
-// wipe today's check-ins/answers so the flow is repeatable
+// only the test couple is touched: what it had is kept here and put back at the end (also after a crash), and
+// today's check-ins/answers are cleared so the flow is repeatable
 const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
-await admin.from("checkins").delete().eq("day", today); await admin.from("answers").delete().eq("day", today);
+const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
+const zId = users.users.find((u) => u.email === "a@duo.test")?.id, hId = users.users.find((u) => u.email === "b@duo.test")?.id;
+if (!zId || !hId) { console.error("seeded users not found — run `node scripts/seed-demo.mjs`"); process.exit(2); }
+const cid = (await admin.from("profiles").select("couple_id").eq("id", zId).single()).data.couple_id;
+const startedAt = new Date(Date.now() - 2000).toISOString();
+const keep = {};
+for (const [t, q] of [["checkins", (x) => x.eq("day", today)], ["answers", (x) => x.eq("day", today)], ["cycle_logs", (x) => x.eq("day", today)], ["hearts", (x) => x], ["list_items", (x) => x], ["goals", (x) => x]]) {
+  const { data, error } = await q(admin.from(t).select("*").eq("couple_id", cid)); if (error) throw error; keep[t] = data;
+}
+async function restore() {
+  for (const t of ["checkins", "answers", "cycle_logs"]) { await admin.from(t).delete().eq("couple_id", cid).eq("day", today); if (keep[t].length) await admin.from(t).insert(keep[t]); }
+  await admin.from("hearts").delete().eq("couple_id", cid).gte("created_at", startedAt);
+  const { data: hs } = await admin.from("hearts").select("entry_id,user_id").eq("couple_id", cid);
+  const gone = keep.hearts.filter((k) => !hs.some((h) => h.entry_id === k.entry_id && h.user_id === k.user_id)); if (gone.length) await admin.from("hearts").insert(gone);
+  for (const t of ["pings", "goal_contributions", "notes"]) await admin.from(t).delete().eq("couple_id", cid).gte("created_at", startedAt);
+  // a first check-in of the day also posts a "checked in" moment to the feed
+  await admin.from("entries").delete().eq("couple_id", cid).eq("kind", "moment").eq("moment_tag", "checked in").gte("created_at", startedAt);
+  for (const li of keep.list_items) await admin.from("list_items").update({ done: li.done }).eq("id", li.id);
+  for (const g of keep.goals) await admin.from("goals").update({ completed_at: g.completed_at }).eq("id", g.id);
+  await admin.from("calendar_marks").delete().eq("couple_id", cid).eq("label", "ui-flows mark");
+}
+process.on("uncaughtException", async (e) => { console.error(String(e?.message || e).split("\n").slice(0, 6).join("\n")); await restore(); process.exit(1); });
+process.on("unhandledRejection", async (e) => { console.error(String(e?.message || e).split("\n").slice(0, 6).join("\n")); await restore(); process.exit(1); });
+await admin.from("checkins").delete().eq("couple_id", cid).eq("day", today); await admin.from("answers").delete().eq("couple_id", cid).eq("day", today);
 let fails = 0; const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails++; };
 async function login(page, email) { const { data } = await admin.auth.admin.generateLink({ type: "magiclink", email }); await page.goto(`${BASE}/auth/callback?token_hash=${data.properties.hashed_token}&type=magiclink&next=/today`); await page.waitForLoadState("networkidle"); await page.evaluate(() => localStorage.setItem("duo-nux-v2", JSON.stringify({ welcomed: true, firstEntry: true, seenTabs: { feed: 1, goals: 1, mems: 1, scrapbook: 1, notes: 1, cycle: 1, cal: 1, us: 1 } }))); await page.reload(); await page.waitForLoadState("networkidle"); }
 const browser = await chromium.launch();
@@ -82,8 +106,8 @@ const after = await H.locator(".igpost").count();
 ok(after === before - 1, `Hamna's feed loses the deleted post live (${before} → ${after})`);
 
 console.log("cycle log (Hamna) + calendar mark (Zain)");
-await H.goto(BASE + "/cycle"); await H.waitForLoadState("networkidle"); await H.click(".cyc-log-btn"); await H.waitForTimeout(500); const unsel = H.locator(".sheet.show .chip:not(.sel-rose)"); const symTxt = (await unsel.count()) ? await unsel.last().textContent() : null; if (symTxt) { await unsel.last().click(); await H.waitForTimeout(200); } else { await H.fill(".sheet.show input.note-input", "still here 💛"); } await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
-ok((await H.textContent(".cyc-today-log")).includes(symTxt ? symTxt.trim() : "still here"), "today's cycle log saved (" + (symTxt ? symTxt.trim() : "note") + ")");
+await H.goto(BASE + "/cycle"); await H.waitForLoadState("networkidle"); await H.waitForSelector(".hcw-log"); await H.click(".hcw-log"); await H.waitForTimeout(500); const unsel = H.locator(".sheet.show .chip:not(.sel-rose)"); const symTxt = (await unsel.count()) ? await unsel.last().textContent() : null; if (symTxt) { await unsel.last().click(); await H.waitForTimeout(200); } else { await H.fill(".sheet.show input.note-input", "still here 💛"); } await H.click(".sheet.show .save-btn"); await H.waitForTimeout(1200);
+ok((await H.textContent(".hcw-logged")).includes(symTxt ? symTxt.trim() : "still here"), "today's cycle log saved (" + (symTxt ? symTxt.trim() : "note") + ")");
 const MARK = "ui-flows mark";
 await Z.goto(BASE + "/cal/fin"); await Z.waitForLoadState("networkidle"); await Z.click("text=mark this day"); await Z.fill(".mark-add input", MARK); await Z.click(".mark-add button"); await Z.waitForTimeout(1000);
 ok((await Z.textContent(".day-panel")).includes(MARK), "calendar mark added");
@@ -91,7 +115,8 @@ await Z.screenshot({ path: `${OUT}/flow_cal_mobile.png`, fullPage: true });
 // take it off again (✕ asks twice) — the flow must leave nothing behind
 const markRow = Z.locator(".cw-row", { hasText: MARK }); await markRow.locator(".cw-x").click(); await Z.waitForTimeout(200); await markRow.locator(".cw-x").click(); await Z.waitForTimeout(1000);
 ok(!(await Z.textContent(".day-panel")).includes(MARK), "calendar mark removed");
-await admin.from("calendar_marks").delete().eq("label", MARK);
 if (errs.length) { console.log("page errors:", errs.slice(0, 5)); fails += errs.length; }
 await browser.close();
+await restore();
+console.log("  (the test couple's check-ins, answers, hearts, pings, jar money, notes, ticks, cycle log and marks are back as they were)");
 console.log(fails ? `\n${fails} FAILED` : "\nflows clean 💛"); process.exit(fails ? 1 : 0);

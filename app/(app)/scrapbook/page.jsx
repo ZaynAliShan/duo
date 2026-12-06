@@ -80,7 +80,7 @@ function useWide() {
 /* ───────── a page ───────── */
 
 function Page({ p, i, side, ear, items, pages, open }) {
-  const { me, partner, couple } = useDuo();
+  const { me, partner, couple, tz } = useDuo();
   if (!p) return <div className={"sb-paper " + side} />;
   const no = <span className="sb-pno">{i + 1}</span>;
   if (p.kind === "plate") {
@@ -91,7 +91,7 @@ function Page({ p, i, side, ear, items, pages, open }) {
         <div className="sb-plate">
           <div className="bp"><small>THIS SCRAPBOOK BELONGS TO</small>
             <div className="nm">{me.display_name}{partner ? <> &amp; {partner.display_name}</> : ""}</div>
-            {since && <div className="since">started {format(fromKey(since), "d MMM yyyy")} · {differenceInCalendarDays(new Date(), fromKey(since))} days together</div>}
+            {since && (() => { const n = differenceInCalendarDays(fromKey(todayKey(tz)), fromKey(since)); return <div className="since">started {format(fromKey(since), "d MMM yyyy")}{n > 0 ? ` · ${n} ${n === 1 ? "day" : "days"} together` : ""}</div>; })()}
             <div className="seal" aria-hidden="true">♥</div></div>
           <div className="tot">{t.moments || t.days ? `${t.moments} ${t.moments === 1 ? "moment" : "moments"} and ${t.days} check-in ${t.days === 1 ? "day" : "days"} kept so far 💛` : "nothing kept yet — the first page is waiting 💛"}</div>
         </div>{ear}
@@ -142,7 +142,7 @@ function Keepsake({ x, n, open }) {
     );
   }
   const by = <span className={"sbk-who ink-" + ink(x.by)}>— {name(x.by)}, {dd(x.k)}</span>;
-  const again = x.again ? <span className="sbk-again" aria-label={`again — the ${ord(x.again.n)} time, ${x.again.days} days later`}><span><b>again!</b>{ord(x.again.n)} time<br />{x.again.days} {x.again.days === 1 ? "day" : "days"}</span></span> : null;
+  const again = x.again ? <span className="sbk-again" aria-label={`again — the ${ord(x.again.n)} time, ${x.again.days ? `${x.again.days} ${x.again.days === 1 ? "day" : "days"} later` : "the same day"}`}><span><b>again!</b>{ord(x.again.n)} time<br />{x.again.days ? `${x.again.days} ${x.again.days === 1 ? "day" : "days"}` : "same day"}</span></span> : null;
   const text = x.note || x.tag || "a moment";
   const lab = { "aria-label": `${text}, ${name(x.by)}, ${dd(x.k)}` };
   switch (x.kind) {
@@ -200,7 +200,7 @@ function BigView({ x, onClose }) {
         <div className="t">{cap}</div>
         <div className="m"><span>{booth ? (x.who.length === 2 ? "you both checked in" : `${name(x.who[0].user_id)} checked in`) : `kept by ${name(x.by)}`} · {format(fromKey(x.k), "EEE d MMM yyyy")}</span>
           {x.hearts?.length > 0 && <span className="h">♥ {x.hearts.map((u) => (u === me.id ? "you" : name(u))).join(" & ")}</span>}</div>
-        {x.again && <div className="m ag">again! the {ord(x.again.n)} time · {x.again.days} {x.again.days === 1 ? "day" : "days"} since the last one</div>}
+        {x.again && <div className="m ag">again! the {ord(x.again.n)} time · {x.again.days ? `${x.again.days} ${x.again.days === 1 ? "day" : "days"} since the last one` : "the same day"}</div>}
       </div>}
       <button id="sb-lb-close" className="sb-lb-close" onClick={onClose}>tap anywhere (or Esc) to close</button>
     </div>

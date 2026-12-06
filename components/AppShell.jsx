@@ -11,7 +11,7 @@ import NuxTour from "./NuxTour";
 import Sheet from "./Sheet";
 import { GROUPS, pagesFor, tabSlots, movedToMore, listOf } from "@/lib/nav";
 import { flush, queued } from "@/lib/offline-queue";
-import { fromKey } from "@/lib/format";
+import { fromKey, todayKey } from "@/lib/format";
 import { signOutClean } from "@/lib/session";
 import { readInvite, clearInviteCookie } from "@/lib/invite-cookie";
 
@@ -27,7 +27,7 @@ export function Avatar({ profile, cls, size }) {
 }
 
 export default function AppShell({ children }) {
-  const { me, partner, couple, accounts, budgetReady, loading, loadError, reload, theme, flipTheme, supabase, toast } = useDuo();
+  const { me, partner, couple, accounts, budgetReady, cycleMine, cycleTheirs, loading, loadError, reload, theme, flipTheme, supabase, toast, tz } = useDuo();
   const pathname = usePathname();
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
@@ -37,7 +37,7 @@ export default function AppShell({ children }) {
   const [addMode, setAddMode] = useState(null);  // a page asked for a particular tab of the ＋ sheet
   const [moved, setMoved] = useState(null); // names of pages that just left the tab bar for More
   // the phone bar has four slots; which pages fill them is a rule (lib/nav.js), not a list
-  const pages = useMemo(() => pagesFor({ me, partner, accounts, budgetReady }), [me, partner, accounts, budgetReady]);
+  const pages = useMemo(() => pagesFor({ me, partner, accounts, budgetReady, cycleMine, cycleTheirs }), [me, partner, accounts, budgetReady, cycleMine, cycleTheirs]);
   const { bar, more } = useMemo(() => tabSlots(pages), [pages]);
   const barKey = bar.map((n) => n.id).join(",");
   const bare = pathname.startsWith("/onboarding") || pathname.startsWith("/waiting");
@@ -58,11 +58,12 @@ export default function AppShell({ children }) {
 
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
 
-  // an invite link opened by someone who is already in a Duo: say so once, then forget the code
+  // an invite link opened by someone who is already in a Duo of two: say so once, then forget the code. Someone still
+  // waiting alone keeps it: /waiting offers "join theirs instead" with it (decision 15)
   useEffect(() => {
-    if (!me?.couple_id) return;
+    if (!me?.couple_id || loading || !partner) return;
     if (readInvite()) { clearInviteCookie(); toast("you're already in a Duo — that invite was ignored 💛"); }
-  }, [me?.couple_id]);
+  }, [me?.couple_id, loading, partner?.id]);
 
   useEffect(() => { setMoreOpen(false); }, [pathname]);
   useEffect(() => {
@@ -73,15 +74,22 @@ export default function AppShell({ children }) {
   useEffect(() => {
     // only once everything has loaded: a bar drawn before the couple's pages are known isn't the real one
     if (loading || !me?.couple_id) return;
+    // kept per person, like the tour's "seen" (decision 16): signing out and in again doesn't bring the note back.
+    // The old shared key (cleared at sign-out, so it is this person's) is taken over once.
+    const mine = `${TABS_KEY}:${me.id}`;
     let before = null, knewOldBar = false;
-    try { before = localStorage.getItem(TABS_KEY); knewOldBar = !!JSON.parse(localStorage.getItem("duo-nux-v2") || "null")?.welcomed; } catch {}
+    try {
+      before = localStorage.getItem(mine);
+      if (before == null && (before = localStorage.getItem(TABS_KEY)) != null) { localStorage.setItem(mine, before); localStorage.removeItem(TABS_KEY); }
+      knewOldBar = !!JSON.parse(localStorage.getItem(`duo-nux-v2:${me.id}`) || localStorage.getItem("duo-nux-v2") || "null")?.welcomed;
+    } catch {}
     if (before === barKey) return;
     // no record yet: someone who already used Duo knew the old bar (every page in a row); a newcomer has nothing to be told
     const gone = before != null ? movedToMore(before.split(","), pages) : knewOldBar ? more : [];
     if (gone.length) setMoved(gone.map((n) => n.label));
-    else { try { localStorage.setItem(TABS_KEY, barKey); } catch {} }
+    else { try { localStorage.setItem(mine, barKey); } catch {} }
   }, [barKey, me?.couple_id, loading]);
-  const gotIt = () => { setMoved(null); try { localStorage.setItem(TABS_KEY, barKey); } catch {} };
+  const gotIt = () => { setMoved(null); try { localStorage.setItem(`${TABS_KEY}:${me.id}`, barKey); } catch {} };
 
   // "opening Duo…" must not be forever: after 8 s show what's wrong and a way out
   useEffect(() => {
@@ -109,7 +117,7 @@ export default function AppShell({ children }) {
   }
 
   const since = couple?.together_since || couple?.anniversary;
-  const days = since ? differenceInCalendarDays(new Date(), fromKey(since)) : null;
+  const days = since ? differenceInCalendarDays(fromKey(todayKey(tz)), fromKey(since)) : null; // the couple's today, like the scrapbook
   const active = (href) => pathname === href || pathname.startsWith(href + "/");
   const inMore = more.some((n) => active(n.href));
 
@@ -132,7 +140,7 @@ export default function AppShell({ children }) {
             <div className="avatars"><Avatar profile={me} cls="you" />{partner && <Avatar profile={partner} cls="him" />}</div>
             <div className="names">{me.display_name}{partner ? ` & ${partner.display_name}` : ""}</div>
           </div>
-          {days != null && <div className="together"><b>{days.toLocaleString("en-PK")}</b> days together 💛</div>}
+          {days > 0 && <div className="together"><b>{days.toLocaleString("en-PK")}</b> {days === 1 ? "day" : "days"} together 💛</div>}
           <div className="anniv">{since ? `since ${format(fromKey(since), "MMM d, yyyy")}` : <Link href="/us#dates">set your together-since date →</Link>}</div>
         </div>
       </aside>
@@ -154,7 +162,7 @@ export default function AppShell({ children }) {
       {!pathname.startsWith("/office/import") && !pathname.startsWith("/accounts/statement") && <button className="fab" id="fab" aria-label="Add an entry" onClick={() => setAddOpen(true)}>＋</button>}
       {moved && (
         <button className="moved-note" onClick={gotIt}>
-          {listOf(moved)} now live under <b>More</b> 💛<small>got it</small>
+          {listOf(moved)} now {moved.length === 1 ? "lives" : "live"} under <b>More</b> 💛<small>got it</small>
         </button>
       )}
       <nav className="tabbar" aria-label="pages">

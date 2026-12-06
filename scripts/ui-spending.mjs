@@ -9,6 +9,7 @@ const { chromium } = await import(pwDir ? `${pwDir}/node_modules/playwright/inde
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { navFor } from "./lib/nav-expect.mjs";
 
 const BASE = process.argv[2] || "http://localhost:3000";
 const OUT = new URL("../shots/spending", import.meta.url).pathname;
@@ -73,6 +74,9 @@ const byCat = {}; thisWeek.forEach((x) => { const id = x.category_id || "other";
 const topId = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a])[0], topName = cats.find((c) => c.id === topId)?.name || "Other";
 const todayTotal = sum(rows.filter((x) => x.k === today));
 
+// what the bar, More and the sidebar should hold for each of them — from the app's own rules and today's data
+// (with a card kept on each side the 4th tab is the wallet, and Feed lives under More)
+const zNav = await navFor(admin, zId), hNav = await navFor(admin, hId);
 const browser = await chromium.launch();
 async function cleanup() { await cleanupRows(); await browser.close(); }
 process.on("uncaughtException", async (e) => { console.error(e.message.split("\n")[0]); await cleanup(); process.exit(1); });
@@ -89,7 +93,7 @@ const zp = await z.newPage(); watch(zp, "zain");
 await login(zp, "a@duo.test"); await calm(zp);
 
 console.log("Zain · 390×844 · tab bar and Today");
-check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === "Today|Spending|Budget|Feed|More", "the tab bar reads Today · Spending · Budget · Feed · More");
+check((await zp.locator(".tabbar .tab .tl").allTextContents()).join("|") === zNav.bar.join("|"), `the tab bar reads ${zNav.bar.join(" · ")}`);
 check(await zp.locator(".moved-note").count() === 0, "someone new to Duo is not told that pages moved");
 await zp.waitForSelector(".week-tile"); await zp.waitForTimeout(1600); // the count-up settles
 const tile = (await zp.locator(".week-tile").innerText()).replace(/\s+/g, " ");
@@ -207,15 +211,13 @@ await zp.screenshot({ path: `${OUT}/02b_cards_390.png`, fullPage: true });
 
 console.log("More");
 await zp.locator("#moreTab").click(); await zp.waitForSelector(".more-sheet.show"); await zp.waitForTimeout(450);
-check((await zp.locator(".more-sheet .tile .n").allTextContents()).join("|") === "Goals|Memories|Corkboard|Her cycle|Calendars|Us", "More holds Goals · Memories · Corkboard · Her cycle · Calendars · Us");
+check((await zp.locator(".more-sheet .tile .n").allTextContents()).join("|") === zNav.more.join("|"), `More holds ${zNav.more.join(" · ")}`);
 check(await zp.locator("#moreTab.active").count() === 1 && await zp.locator(".tabbar .tab.active").count() === 1, "More is the one lit tab while its sheet is open");
 await zp.screenshot({ path: `${OUT}/05_more_390.png` });
 await zp.locator(".more-sheet .tile", { hasText: "Us" }).click(); await zp.waitForURL("**/us"); await calm(zp);
 check(await zp.locator(".more-sheet.show").count() === 0 && await zp.locator("#moreTab.active").count() === 1, "on Us the sheet is closed and More stays lit");
 const usText = await zp.locator("main").innerText();
-check(await zp.locator("main .cat-grid, main .cap-row, main .us-filters, main #caps").count() === 0 && !usText.includes("Soft caps 🌿") && usText.includes("Our story") && usText.includes("The recap card") && await zp.locator("#settings").count() === 1, "Us keeps the story, recap and settings; the money picture and caps have moved");
-await zp.locator(".us-sec-hint a").click(); await zp.waitForURL("**/spending");
-check(true, "Us points to Spending");
+check(await zp.locator("main .cat-grid, main .cap-row, main .us-filters, main #caps").count() === 0 && !usText.includes("Soft caps 🌿") && await zp.locator("main .us-hero").count() === 1 && await zp.locator("main .us-letter").count() === 1 && await zp.locator("main .us-grp").count() >= 1, "Us keeps the two of you, last month's letter and the settings; the money picture and caps have moved");
 await zp.locator("#moreTab").click(); await zp.waitForSelector(".more-sheet.show"); await zp.keyboard.press("Escape"); await zp.waitForTimeout(400);
 check(await zp.locator(".more-sheet.show").count() === 0, "Escape closes More");
 
@@ -224,10 +226,11 @@ check(true, 'tapping "duo 💛" at the top goes to Today');
 await openSpending(zp);
 
 console.log("the one-time note");
-await zp.evaluate(() => localStorage.removeItem("duo-tabs-v1")); // as if this phone last saw the old eight-tab bar
+await zp.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("duo-tabs-v1")).forEach((k) => localStorage.removeItem(k))); // as if this phone last saw the old eight-tab bar (the key is per person since 6 Dec)
 await zp.reload(); await zp.waitForSelector(".moved-note"); await zp.waitForSelector(".slip-ln"); await zp.waitForTimeout(600);
 const note = (await zp.locator(".moved-note").innerText()).replace(/\s+/g, " ");
-check(note.includes("Goals, Memories, Corkboard, Her cycle, Calendars and Us now live under More"), "someone who knew the old bar is told what moved: " + note);
+{ const list = zNav.more.length < 2 ? zNav.more[0] : zNav.more.slice(0, -1).join(", ") + " and " + zNav.more.at(-1);
+  check(note.includes(`${list} now ${zNav.more.length === 1 ? "lives" : "live"} under More`), "someone who knew the old bar is told what moved: " + note); }
 const clear = await zp.evaluate(() => { const n = document.querySelector(".moved-note").getBoundingClientRect(), f = document.querySelector("#fab").getBoundingClientRect(), t = document.querySelector(".tabbar").getBoundingClientRect(); return n.right <= f.left && n.bottom <= t.top; });
 check(clear, "the note sits above the bar, clear of the ＋");
 await zp.screenshot({ path: `${OUT}/06_moved_note_390.png` });
@@ -261,7 +264,7 @@ const hc = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const hp = await hc.newPage(); watch(hp, "hamna");
 await login(hp, "b@duo.test"); await calm(hp);
 check((await hp.locator(".side .nav-group").allTextContents()).join("|") === "Money|Us", "the sidebar is grouped: Money, Us");
-check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).join("|") === "Today|Spending|Budget|Our feed|Goals|Memories|Corkboard|Her cycle|Calendars|Us", "…Today, then Spending and Budget, then the rest");
+check((await hp.locator(".side .navitem").allTextContents()).map((t) => t.replace(/^\P{L}+/u, "")).join("|") === hNav.side.join("|"), `…${hNav.side.join(", ")}`);
 check(!(await hp.locator(".tabbar").isVisible()), "no tab bar on a laptop");
 const lines = await hp.evaluate(() => [...document.querySelectorAll(".side .navitem, .side .wordmark, .side-foot .anniv a, a.td-add")].map((a) => getComputedStyle(a).textDecorationLine));
 check(lines.length >= 11 && lines.every((l) => l === "none"), "sidebar rows, the wordmark and the add-a-date pill carry no link underline");

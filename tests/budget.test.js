@@ -96,6 +96,16 @@ describe("cameIn — the picked card", () => {
     const r = { moves: [{ kind: "transfer", from_account: "a", to_account: "b", amount: 10, moved_on: "2026-12-01" }, { kind: "transfer", from_account: "a", to_account: "b", amount: 10, moved_on: "2026-12-01" }] };
     expect(cameIn("2026-12-01", r, "b").total).toBe(20);
   });
+  it("money in from one of your own cards Duo keeps no balance for, or from your cash, came in — twins once (decision 24)", () => {
+    const st = [{ id: "sx", account_id: "untracked" }, { id: "sa", account_id: "alf" }, { id: "sx2", account_id: "untracked" }];
+    const r = { statements: st, income: [], moves: [
+      { kind: "transfer", from_account: "untracked", to_account: "alf", amount: 8000, moved_on: "2026-12-10", statement_id: "sx" },
+      { kind: "transfer", from_account: "untracked", to_account: "alf", amount: 8000, moved_on: "2026-12-11", statement_id: "sa" },  // its twin, from this card's statement
+      { kind: "transfer", from_account: "untracked", to_account: "alf", amount: 8000, moved_on: "2026-12-12", statement_id: "sx2" }, // a second, real one (the same card's next statement)
+      { kind: "transfer", from_account: "cash", to_account: "alf", amount: 700, moved_on: "2026-12-13" },                              // cash put in
+    ] };
+    expect(cameIn("2026-12-01", r, "alf")).toEqual({ total: 16700, income: 0, movedIn: 16700 });
+  });
   it("another card, and no card picked", () => {
     expect(cameIn("2026-12-01", rows, "per").total).toBe(79000);
     expect(cameIn("2026-12-01", rows, null)).toBe(null);
@@ -256,5 +266,62 @@ describe("keeping a card's plan in step with its money", () => {
     expect(roomFor(pic, "new")).toBe(19995);
     expect(roomFor({ ...pic, total: null }, "a")).toBe(null);
     expect(roomFor({ ...pic, total: 1000 }, "new")).toBe(0);
+  });
+});
+
+import { paidOut } from "../lib/budget.js";
+describe("the ceiling adds back Office and moves out (decision 5, 6 Dec)", () => {
+  const rows = {
+    office: [
+      { account_id: "per", amount: 3411.19, spent_on: "2026-12-02" },
+      { account_id: "per", amount: 500, spent_on: "2026-11-30" },      // last month: not added
+      { account_id: "vault", amount: 900, spent_on: "2026-12-03" },     // another card
+    ],
+    moves: [
+      { kind: "transfer", from_account: "per", to_account: "vault", amount: 10000, moved_on: "2026-12-01", statement_id: "s-per" },
+      { kind: "transfer", from_account: "per", to_account: "vault", amount: 10000, moved_on: "2026-12-02", statement_id: "s-vault" }, // the same transfer, saved by Vault's statement
+      { kind: "cash_out", from_account: "per", to_account: "cash", amount: 2000, moved_on: "2026-12-04" },
+      { kind: "sent", from_account: "per", to_account: null, amount: 1500, moved_on: "2026-12-05" },
+      { kind: "transfer", from_account: "vault", to_account: "per", amount: 7000, moved_on: "2026-12-05" }, // money in: not here
+    ],
+  };
+  it("counts Office paid with the card and every move out of it, a twin transfer once", () => {
+    expect(paidOut("2026-12-01", rows, "per")).toEqual({ office: 3411.19, movedOut: 13500, total: 16911.19 });
+    expect(paidOut("2026-12-01", rows, "vault")).toEqual({ office: 900, movedOut: 7000, total: 7900 });
+    expect(paidOut("2026-12-01", {}, "per")).toEqual({ office: 0, movedOut: 0, total: 0 });
+  });
+  it("two real transfers of the same amount (not from two statements) both count", () => {
+    const two = { moves: [
+      { from_account: "per", to_account: "vault", amount: 5000, moved_on: "2026-12-01" },
+      { from_account: "per", to_account: "vault", amount: 5000, moved_on: "2026-12-02" },
+    ] };
+    expect(paidOut("2026-12-01", two, "per").movedOut).toBe(10000);
+  });
+  it("feeds the ceiling: what's in it now + General + the rest that left this month", () => {
+    expect(ceilingFor({ kind: "card" }, 29772.4, 4000 + paidOut("2026-12-01", rows, "per").total)).toBe(50683);
+  });
+});
+
+import { planOfCategory } from "../lib/budget.js";
+describe("Spending's planned line counts every card (decision 6, 6 Dec)", () => {
+  const categories = [{ id: "food", name: "Food" }];
+  const months = [
+    { account_id: "live", month: "2026-11-01", total: 50000 },
+    { account_id: "gone", month: "2026-11-01", total: 20000 },
+    { account_id: "gone2", month: "2026-12-01", total: 9000 },
+  ];
+  const lines = [
+    { id: "l1", account_id: "live", month: "2026-11-01", kind: "category", category_id: "food", amount: 10000, moved: 0 },
+    { id: "l2", account_id: "gone", month: "2026-11-01", kind: "category", category_id: "food", amount: 4000, moved: 0 },
+    { id: "l3", account_id: "gone2", month: "2026-12-01", kind: "category", category_id: "food", amount: 3000, moved: 0 },
+  ];
+  const accounts = [{ id: "live", archived: false }, { id: "gone", archived: true }, { id: "gone2", archived: true }];
+  const data = { months, lines, categories, goals: [] };
+  it("a removed card's plan counts for past months (carried ones too); this month only if it had its own", () => {
+    expect(planOfCategory("food", "2026-11-01", accounts, data, "2026-12-06", "Asia/Karachi")).toBe(14000);
+    expect(planOfCategory("food", "2026-12-01", accounts, data, "2026-12-06", "Asia/Karachi")).toBe(13000); // live carried + gone2's own
+    // "gone" set its plan in November and didn't change it in December: December (now past) still shows it
+    expect(planOfCategory("food", "2026-12-01", accounts, data, "2027-01-10", "Asia/Karachi")).toBe(17000);
+    expect(planOfCategory("other", "2026-12-01", accounts, data, "2026-12-06", "Asia/Karachi")).toBe(0);
   });
 });

@@ -5,6 +5,7 @@ import Photo from "./Photo";
 import { heartPop } from "./Confetti";
 import { fmt } from "@/lib/format";
 import { lovedOrder, clip, shortTime, longTime, statementPages } from "@/lib/feed";
+import { statementAdded } from "@/lib/latest";
 
 /* Our feed, A1 · classic golden hour (Zain's pick from duo-feed-golden-sky.html): an Instagram post, done warmly.
    The class names .igpost / .heart / .ig-tag / .ig-menu stay on as hooks for the UI scripts. */
@@ -126,7 +127,8 @@ export default function FeedPost({ entry: x, hearts = [], fresh, onEdit }) {
       <header className="fp-head">
         <Face uid={x.user_id} />
         <div className="fp-who"><div className="l1"><b>{name}</b> <span className="t">· {shortTime(x.happened_at)}</span></div><small>{sub}</small></div>
-        {mine && onEdit && <span className="ig-menu"><button className="fp-more" onClick={() => onEdit(x)} aria-label="Edit this post">⋯</button></span>}
+        {/* a row a bank statement added has no edit, as on the Wallet (decision 26) — they show as one statement post anyway */}
+        {mine && onEdit && !statementAdded(x) && <span className="ig-menu"><button className="fp-more" onClick={() => onEdit(x)} aria-label="Edit this post">⋯</button></span>}
       </header>
       {media}
       <div className="fp-act">

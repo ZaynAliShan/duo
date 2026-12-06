@@ -1493,7 +1493,8 @@ h2.pane-title{font-family:var(--hand);font-size:26px;margin:8px 2px 4px;}
 @keyframes floatUp{0%{opacity:1;transform:translateY(0) scale(.8);}100%{opacity:0;transform:translateY(-56px) scale(1.5) rotate(12deg);}}
 
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important;}
+  /* one run: an `infinite` loop left at .01ms would flicker as fast as the screen can draw */
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;}
 }
 
 /* ============================================================

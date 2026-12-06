@@ -10,7 +10,7 @@ import { fetchFeed } from "@/lib/queries/feed";
 import { copy } from "@/lib/copy";
 import { fromKey, todayKey } from "@/lib/format";
 import { hourIn, skyOf, GREETINGS } from "@/lib/sky";
-import { toPosts, byDay, storiesOf, storyQueue, todayCounts, keepSeen } from "@/lib/feed";
+import { toPosts, byDay, storiesOf, storyQueue, todayCounts, todayWords, keepSeen } from "@/lib/feed";
 
 const PAGE = 100;
 const SEEN_KEY = "duo-feed-seen-v1"; // the story moments this phone has watched — only for the rings, never synced
@@ -103,7 +103,7 @@ export default function FeedPage() {
     <div className={"fd" + (enter ? " fd-enter" : "")} data-sky={tod || "day"}>
       <h2 className="pane-title fd-title">our feed</h2>
       <LoadError error={error} onRetry={refresh} what="the feed" />
-      {!data ? (slow ? <Skeleton /> : null) : (
+      {!data ? (slow && !error ? <Skeleton /> : null) : (
         <>
           <div className="fd-top">
             {people.map((p) => {
@@ -123,7 +123,7 @@ export default function FeedPage() {
               <span className="d">{format(fromKey(today), "EEEE")}</span>
               {counts.posts ? <>
                 <span className="t">{counts.posts} {counts.posts === 1 ? "post" : "posts"} today</span>
-                <span className="s">{[counts.moments && `${counts.moments} ${counts.moments === 1 ? "moment" : "moments"}`, counts.spends && `${counts.spends} ${counts.spends === 1 ? "spend" : "spends"}`].filter(Boolean).join(", ")} {ICON[tod || "day"]}</span>
+                <span className="s">{todayWords(counts)} {ICON[tod || "day"]}</span>
               </> : <>
                 <span className="t">a quiet day so far</span>
                 <span className="s">the ＋ is how it starts {ICON[tod || "day"]}</span>

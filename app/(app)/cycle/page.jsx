@@ -6,7 +6,7 @@ import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
 import Sheet from "@/components/Sheet";
 import DateField from "@/components/DateField";
 import CycleWindow from "@/components/CycleWindow";
-import { buildModel, cycleInfo, nextOvulation, seasonView, PHASES, SEASONS, CYC_FACTS, SYMPTOMS, diffDays, addDays } from "@/lib/cycle";
+import { buildModel, cycleInfo, comingOvulation, winterAfter, seasonView, PHASES, SEASONS, CYC_FACTS, SYMPTOMS, diffDays, addDays } from "@/lib/cycle";
 import { fromKey, keyOf, todayKey, hashDay } from "@/lib/format";
 import { fetchCycle, useCycleOwner } from "@/lib/queries/cycle";
 import { copy } from "@/lib/copy";
@@ -94,7 +94,7 @@ export default function CyclePage() {
   /* ── the window and today ── */
   let over, big, next;
   if (!v) {
-    over = "no recent period logged"; big = "paused for now 🌙"; next = "log the next period and the seasons start again 🌱";
+    over = "no recent period logged"; big = "paused for now 🌙"; next = own.isMe ? "log the next period and the seasons start again 🌱" : `when ${first} logs the next period, the seasons start again 🌱`;
   } else if (v.scene === "late") {
     over = `day ${v.day} of ~${v.L}`;
     big = `${cap(who)} winter is ${v.late ? "late" : "due"} ⏳`;
@@ -174,7 +174,8 @@ export default function CyclePage() {
 
   /* ── coming up ── */
   const daysToNext = diffDays(T, m.nextStart);
-  const nOvu = v ? nextOvulation(T, m) : null;
+  const nOvu = v ? comingOvulation(T, m) : null; // none while the period is late: the window waits for it
+  const after = v ? winterAfter(T, m) : null; // likewise "the winter after" (decision 17)
   const fStart = nOvu && addDays(nOvu, -5), fEnd = nOvu && addDays(nOvu, 1);
   const range = nOvu && (fStart.getMonth() === fEnd.getMonth() ? `${CFMT(fStart)} – ${format(fEnd, "d")}` : `${CFMT(fStart)} – ${CFMT(fEnd)}`);
   const Row = ({ ic, k, sub, val, vs }) => <div className="r"><span className="ic">{ic}</span><span className="k">{k}<small>{sub}</small></span><span className="v">{val}<small>{vs}</small></span></div>;
@@ -185,7 +186,7 @@ export default function CyclePage() {
         <Row ic="❄️" k="next winter" sub="period" val={daysToNext >= 0 ? CFMT(m.nextStart) : "any day"} vs={daysToNext >= 0 ? inDays(daysToNext) : `pencilled ${CFMT(m.nextStart)}`} />
         {nOvu && <Row ic="🌼" k="fertile window" sub="the likeliest days" val={range} vs={diffDays(T, fStart) <= 0 ? "open now" : inDays(diffDays(T, fStart))} />}
         {nOvu && <Row ic="☀️" k="midsummer" sub="ovulation" val={`~ ${CFMT(nOvu)}`} vs={inDays(diffDays(T, nOvu))} />}
-        <Row ic="🗓" k="the winter after" sub="period" val={CFMT(m.next2)} vs={inDays(diffDays(T, m.next2))} />
+        {after && <Row ic="🗓" k="the winter after" sub="period" val={CFMT(after)} vs={inDays(diffDays(T, after))} />}
       </div> : <p className="hcw-paused">the last logged cycle is a while back — predictions are paused until the next period is logged 🌱</p>}
       <button className="hcw-cal" onClick={() => router.push("/cal/cycle")}>🗓 see it all on {who} cycle calendar <span>→</span></button>
     </div>
@@ -239,7 +240,7 @@ function Ribbon({ v }) {
       <div className="hcw-bar">
         {v.parts.map(([p, n]) => <span key={p} className="hcw-seg" style={{ flex: n, background: ACC[p] }} />)}
         {pct < 100 && <div className="hcw-veil" style={{ left: `${pct}%` }} />}
-        <div className="hcw-pin" style={{ left: `${pct}%`, "--acc": ACC[v.phase] }}><span className="hcw-tag" style={edge}>{v.scene === "late" ? "late" : "today"}</span><span className="hcw-dot">♥</span></div>
+        <div className="hcw-pin" style={{ left: `${pct}%`, "--acc": ACC[v.phase] }}><span className="hcw-tag" style={edge}>{v.scene === "late" ? (v.late ? "late" : "due") : "today"}</span><span className="hcw-dot">♥</span></div>
       </div>
       <div className="hcw-lbls">
         {v.parts.map(([p, n], i) => {
@@ -310,7 +311,7 @@ export function CycleLogSheet({ open, onClose, today, rows, todayLog, avgPeriod 
       <div className="chip-row">{["light", "medium", "heavy"].map((f) => <button key={f} className={"chip" + (flow === f ? " sel-rose" : "")} onClick={() => setFlow(flow === f ? null : f)}>🌹 {f}</button>)}</div>
       <div className="sheet-label">how's the body feeling?</div>
       <div className="chip-row">{SYMPTOMS.map((s) => <button key={s} className={"chip" + (syms.includes(s) ? " sel-rose" : "")} onClick={() => setSyms(syms.includes(s) ? syms.filter((x) => x !== s) : [...syms, s])}>{s}</button>)}</div>
-      <input className="note-input" placeholder="a little note… (optional)" maxLength={60} value={note} onChange={(e) => setNote(e.target.value)} />
+      <input className="note-input" placeholder="a little note… (optional)" aria-label="a little note" maxLength={60} value={note} onChange={(e) => setNote(e.target.value)} />
       <button className="save-btn rose" disabled={!valid || busy} onClick={save}>Log it 🌸</button>
     </Sheet>
   );
@@ -341,7 +342,7 @@ function CycleHistorySheet({ open, onClose, rows, logs, today }) {
       {sorted.map((r) => (
         <div className="settings-row" key={r.id} style={{ flexWrap: "wrap", gap: 6 }}>
           <span className="k">🌹 start</span>
-          <DateField className="df-small" max={today} value={r.period_start} ariaLabel="start" onChange={(k) => k && patch(r.id, { period_start: k })} />
+          <DateField className="df-small" max={r.period_end || today} value={r.period_start} ariaLabel="start" onChange={(k) => k && patch(r.id, { period_start: k })} />
           <span className="k">🌷 end</span>
           <DateField className="df-small" min={r.period_start} max={today} value={r.period_end || ""} clearable placeholder="not yet" ariaLabel="end" onChange={(k) => patch(r.id, { period_end: k || null })} />
           <button className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={() => del(r.id)}>{armed === r.id ? "really remove? tap again 🥺" : "remove"}</button>

@@ -17,6 +17,7 @@ import { fmt, dayKey, todayKey, fromKey, initials } from "@/lib/format";
 import { SWATCHES } from "@/lib/palette";
 import { buildRecap } from "@/lib/recap";
 import { together, keepsakes, streakLine } from "@/lib/us";
+import { fetchAll } from "@/lib/queries/all";
 import { uploadPhoto, freshPath, removeQuietly } from "@/lib/photos";
 import { signOutClean } from "@/lib/session";
 import { copy } from "@/lib/copy";
@@ -31,14 +32,15 @@ export default function UsPage() {
   const [d, refresh, error] = useLive(["entries", "goal_contributions", "goals", "categories", "couples", "profiles"], async () => {
     if (!couple) return null;
     const [e, c, g, r, cy] = await Promise.all([
-      supabase.from("entries").select("*").eq("couple_id", couple.id).order("happened_at"),
-      supabase.from("goal_contributions").select("*").eq("couple_id", couple.id).order("created_at"),
+      // paged: one request stops at 1,000 rows, and these are read oldest first, so the newest would be lost
+      fetchAll(() => supabase.from("entries").select("*").eq("couple_id", couple.id).order("happened_at").order("id")),
+      fetchAll(() => supabase.from("goal_contributions").select("*").eq("couple_id", couple.id).order("created_at").order("id")),
       supabase.from("goals").select("*").eq("couple_id", couple.id),
       supabase.from("recaps").select("*").eq("couple_id", couple.id),
       supabase.from("cycles").select("user_id").eq("couple_id", couple.id).limit(200),
     ]);
-    return { entries: must(e).map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: must(c).map((x) => ({ ...x, k: dayKey(x.created_at, tz) })),
-      goals: must(g), recaps: must(r), cycleUsers: [...new Set((cy.data || []).map((x) => x.user_id))] };
+    return { entries: e.map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: c.map((x) => ({ ...x, k: dayKey(x.created_at, tz) })),
+      goals: must(g), recaps: must(r), cycleUsers: cy.error ? null : [...new Set((cy.data || []).map((x) => x.user_id))] }; // null: couldn't tell
   });
   // one sheet, its content kept while it slides away
   const [sheet, setSheet] = useState({ kind: null, open: false });
@@ -59,7 +61,7 @@ export default function UsPage() {
 
   if (!d) return <><h2 className="pane-title">Us 💛</h2><LoadError error={error} onRetry={refresh} what="this page" /></>;
   // her cycle row: only for whoever's cycle it is (or when nobody has one yet)
-  const showCycle = d.cycleUsers.includes(me.id) || !d.cycleUsers.length;
+  const showCycle = !!d.cycleUsers && (d.cycleUsers.includes(me.id) || !d.cycleUsers.length);
   return (
     <div className="us">
       <LoadError error={error} onRetry={refresh} what="the latest" />
@@ -119,7 +121,8 @@ function Hero({ today, onDates }) {
           <div className="us-sub">it all starts {t.startsIn} · {t.startsOn} 💛</div>
         ) : (
           <>
-            <div className="us-days"><b><CountUp n={t.days} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1300} delay={250} /></b>{t.days === 1 ? "day" : "days"} together</div>
+            {/* the first day says "day one", not "0 days" (as the sidebar and the scrapbook hide 0) */}
+            <div className="us-days">{t.days > 0 ? <><b><CountUp n={t.days} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1300} delay={250} /></b>{t.days === 1 ? "day" : "days"} together</> : <><b>day one</b> together</>}</div>
             <div className="us-sub">{t.span} · since {format(fromKey(since), "d MMM yyyy")}</div>
             <div className="us-only-phone">{bar}</div>
             <button className="us-rib" onClick={onDates}>{t.mark.today ? `🎉 ${t.mark.name} today!` : `🗓 ${t.mark.name} · ${t.mark.on} · ${t.mark.in}`}</button>
@@ -249,10 +252,10 @@ function Recap({ d, today }) {
             {quiet ? <span className="us-l-li">a quiet month — nothing logged. That's allowed 💛</span> : <>
               <span className="us-l-li">spent <b>{fmt(recap.total)}</b>{recap.topCat && <> · mostly {recap.topCat.name} {recap.topCat.emoji}</>}</span>
               {recap.biggest && <span className="us-l-li">biggest: <b>{fmt(recap.biggest.amount)}</b> — {recap.biggest.note || recap.biggest.category}</span>}
-              {recap.goalLines.map((g) => <span className="us-l-li" key={g.name}>added <b>{fmt(g.amount)}</b> to {g.name} {g.emoji}</span>)}
+              {recap.goalLines.map((g, i) => <span className="us-l-li" key={i}>added <b>{fmt(g.amount)}</b> to {g.name} {g.emoji}</span>)}
               {recap.moments > 0 && <span className="us-l-li">{recap.moments} {recap.moments === 1 ? "moment" : "moments"} kept ✨</span>}
             </>}
-            {recap.cheer && <span className="us-l-cheer">{recap.cheer}</span>}
+            {!quiet && recap.cheer && <span className="us-l-cheer">{recap.cheer}</span>}
             <span className="us-l-sign">— {me.display_name}{partner ? ` & ${partner.display_name}` : ""}</span>
           </span>
         </span>
@@ -466,7 +469,7 @@ function Categories() {
       ))}
       <div className="us-sr us-edit">
         <input className="note-input us-emoji-in" value={emoji} maxLength={4} aria-label="emoji for the new category" onChange={(e) => setEmoji(e.target.value)} />
-        <input className="note-input" placeholder="new category…" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <input className="note-input" placeholder="new category…" aria-label="a new category" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
         <button className="link-btn" onClick={add} disabled={!name.trim()}>add</button>
       </div>
       {gone.length > 0 && <div className="tiny">archived (history kept): {gone.map((c) => <button key={c.id} className="link-btn" onClick={() => write(supabase.from("categories").update({ archived: false }).eq("id", c.id), "bring it back")}>{c.emoji} {c.name} ↺</button>)}</div>}

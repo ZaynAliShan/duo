@@ -73,3 +73,65 @@ describe("seasonView — the Her cycle window", () => {
     for (const p of Object.values(PHASES)) for (const c of p.care) if (c.did) expect(c.did.length).toBeLessThanOrEqual(40);
   });
 });
+
+import { comingOvulation, calendarDay, winterAfter, cyclePaused, cycleInfo as infoAt } from "../lib/cycle.js";
+describe("no fertile window while a period is late (decision 9, 6 Dec)", () => {
+  const P = (k) => { const [y, mo, d] = k.split("-").map(Number); return new Date(y, mo - 1, d); };
+  const m = buildModel([{ period_start: "2026-10-01", period_end: "2026-10-05" }, { period_start: "2026-10-29", period_end: "2026-11-02" }]);
+  it("before the period is due, the cycle page shows the next ovulation", () => {
+    expect(comingOvulation(P("2026-11-05"), m)).toEqual(nextOvulation(P("2026-11-05"), m));
+    expect(comingOvulation(P("2026-11-05"), m)).not.toBeNull();
+  });
+  it("on the day it's due and while it's late, none — until the period is logged", () => {
+    expect(comingOvulation(P("2026-11-26"), m)).toBeNull(); // due today
+    expect(comingOvulation(P("2026-11-28"), m)).toBeNull(); // 2 days late
+    expect(nextOvulation(P("2026-11-28"), m)).not.toBeNull(); // (the raw guess would be the cycle after next)
+    const logged = buildModel([...[{ period_start: "2026-10-01", period_end: "2026-10-05" }, { period_start: "2026-10-29", period_end: "2026-11-02" }], { period_start: "2026-11-28", period_end: null }]);
+    expect(comingOvulation(P("2026-11-28"), logged)).not.toBeNull();
+  });
+  it("the calendars drop the guess on predicted days only, and only while late", () => {
+    const pred = { day: 12, phase: "follicular", predicted: true, fertile: true, ovu: false };
+    expect(calendarDay(pred, "2026-12-10", "2026-11-28", true)).toMatchObject({ fertile: false, ovu: false, waiting: true });
+    expect(calendarDay(pred, "2026-12-10", "2026-11-28", null)).toBe(pred);
+    const real = { ...pred, predicted: false };
+    expect(calendarDay(real, "2026-11-20", "2026-11-28", true)).toBe(real);
+    expect(calendarDay(null, "2026-11-28", "2026-11-28", true)).toBeNull();
+    expect(calendarDay({ ...pred, phase: "ovulation", ovu: true }, "2026-12-10", "2026-11-28", true)).toMatchObject({ ovu: false, fertile: false });
+  });
+});
+
+describe("while a period is late, nothing further ahead is guessed either (decision 17, 6 Dec)", () => {
+  const P = (k) => { const [y, mo, d] = k.split("-").map(Number); return new Date(y, mo - 1, d); };
+  const rows = [{ period_start: "2026-10-01", period_end: "2026-10-05" }, { period_start: "2026-10-29", period_end: "2026-11-02" }];
+  const m = buildModel(rows); // 28-day cycles: due 26 Nov, then 24 Dec
+  it("the cycle page shows 'the winter after' only before the next period is due", () => {
+    expect(winterAfter(P("2026-11-05"), m)).toEqual(m.next2);
+    expect(winterAfter(P("2026-11-26"), m)).toBeNull(); // due today
+    expect(winterAfter(P("2026-11-28"), m)).toBeNull(); // late
+    expect(winterAfter(P("2026-11-28"), buildModel([...rows, { period_start: "2026-11-28", period_end: null }]))).not.toBeNull(); // logged
+  });
+  it("the calendar: days up to today are late, every predicted day after it waits — the period after next too", () => {
+    const today = "2026-11-28", late = { scene: "late" };
+    const day = (k) => calendarDay(infoAt(P(k), m), k, today, late);
+    expect(day("2026-11-27")).toMatchObject({ lateDay: true });
+    expect(day("2026-11-28")).toMatchObject({ lateDay: true });
+    expect(day("2026-12-05")).toMatchObject({ waiting: true, fertile: false, ovu: false });
+    const after = day("2026-12-25"); // a predicted period day of the cycle after next
+    expect(infoAt(P("2026-12-25"), m)).toMatchObject({ phase: "period", predicted: true });
+    expect(after).toMatchObject({ waiting: true, fertile: false, ovu: false });
+    expect(day("2026-10-02")).not.toHaveProperty("waiting"); // logged days keep their phase
+  });
+});
+
+describe("a period so long overdue that the cycle page is paused (Reviewer 5)", () => {
+  const P = (k) => { const [y, mo, d] = k.split("-").map(Number); return new Date(y, mo - 1, d); };
+  const m = buildModel([{ period_start: "2026-07-01", period_end: "2026-07-05" }, { period_start: "2026-07-29", period_end: "2026-08-02" }]);
+  it("the calendar paints no guessed past days either", () => {
+    const today = "2026-12-06";
+    expect(cyclePaused(P(today), m)).toBe(true);
+    expect(infoAt(P("2026-08-27"), m)).toMatchObject({ phase: "period", predicted: true }); // the raw guess
+    expect(calendarDay(infoAt(P("2026-08-27"), m), "2026-08-27", today, null, true)).toBeNull();
+    expect(calendarDay(infoAt(P("2026-07-02"), m), "2026-07-02", today, null, true)).toMatchObject({ predicted: false }); // logged stays
+    expect(cyclePaused(P("2026-08-10"), m)).toBe(false);
+  });
+});

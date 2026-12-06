@@ -15,7 +15,9 @@ export default function JoinPage() {
   useEffect(() => {
     (async () => {
       if (!CODE_RE.test(code)) { setPreview({ ok: false }); return; }
-      const { data } = await supabase.rpc("invite_preview", { p_code: code });
+      const { data, error } = await supabase.rpc("invite_preview", { p_code: code });
+      // a failed check (no signal) is not a dead invite: say so, and let them try again
+      if (error) { setPreview({ ok: false, failed: true }); return; }
       setPreview(data || { ok: false });
       // only a code that actually works survives the login round-trip (cookie, redeemed on first authenticated load)
       if (data?.ok) {
@@ -41,7 +43,8 @@ export default function JoinPage() {
         ) : (
           <>
             <h1>Hmm 🙈</h1>
-            <p>{invalidMsg}</p>
+            <p>{preview.failed ? "Duo couldn't check this invite just now — are you online? try again in a moment 💛" : invalidMsg}</p>
+            {preview.failed && <button className="save-btn" onClick={() => location.reload()}>try again</button>}
             <button className="ghost-btn" onClick={() => router.push("/login")}>sign in anyway</button>
           </>
         )}

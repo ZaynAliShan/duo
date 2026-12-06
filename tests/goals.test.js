@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { expectedPct, jarStatus, fullBy, thisMonth, sharesBy, ringSegments, kRs, dreamLine } from "../lib/goals.js";
+import { expectedPct, jarStatus, fullBy, thisMonth, sharesBy, ringSegments, kRs, rsK, dreamLine, quickAdds } from "../lib/goals.js";
 
 const NOW = new Date("2026-12-06T12:00:00Z");
 const jar = (x) => ({ target: 300000, saved: 84500, created_at: "2026-09-01T10:00:00Z", target_date: "2026-12-20", ...x });
@@ -44,6 +44,7 @@ describe("the hub's numbers", () => {
   });
   it("shortens amounts for a tile", () => {
     expect([950, 84500, 300000, 1250000].map(kRs)).toEqual(["950", "84.5k", "300k", "1.3M"]);
+    expect([84500, 300000].map(rsK)).toEqual(["Rs\u00a084.5k", "Rs\u00a0300k"]); // the tiles say Rs (decision 10, 6 Dec)
   });
   it("picks the next dream and keeps the timeline short", () => {
     const b = [{ id: 1, done_at: "x" }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }, { id: 7 }];
@@ -51,5 +52,24 @@ describe("the hub's numbers", () => {
     expect(d.next.id).toBe(2);
     expect(d.dots.length).toBe(5);
     expect(d.more).toBe(2);
+  });
+});
+
+describe("quick amounts on a jar (decision 22, 6 Dec)", () => {
+  it("a jar with plenty left offers all three and fill it", () => {
+    expect(quickAdds(300000, 84500)).toEqual({ steps: [1000, 5000, 10000], fill: 215500 });
+  });
+  it("never more than what's left: only the smaller steps, and fill it adds exactly the rest", () => {
+    expect(quickAdds(300000, 296000)).toEqual({ steps: [1000], fill: 4000 });
+    expect(quickAdds(300000, 295000)).toEqual({ steps: [1000], fill: 5000 }); // +5k would be the same as fill it
+    expect(quickAdds(300000, 299500)).toEqual({ steps: [], fill: 500 });
+  });
+  it("a full jar offers nothing; a huge one has no fill it", () => {
+    expect(quickAdds(300000, 300000)).toEqual({ steps: [], fill: null });
+    expect(quickAdds(300000, 310000)).toEqual({ steps: [], fill: null });
+    expect(quickAdds(5000000, 0)).toEqual({ steps: [1000, 5000, 10000], fill: null });
+  });
+  it("the buttons say Rs", () => {
+    expect(quickAdds(300000, 0).steps.map((a) => "+" + rsK(a))).toEqual(["+Rs\u00a01k", "+Rs\u00a05k", "+Rs\u00a010k"]);
   });
 });

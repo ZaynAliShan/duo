@@ -51,7 +51,17 @@ const measure = () => {
   return out;
 };
 
-// two throwaway users: one stuck on onboarding, one waiting for a partner (gives us a live invite code too)
+// two throwaway users: one stuck on onboarding, one waiting for a partner (gives us a live invite code too).
+// They (and any a crashed run left) are deleted again at the end, with the one-person Duo the waiter started.
+async function dropThrowaways() {
+  const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  for (const u of data.users.filter((x) => /^(solo|wait)-\d+@duo\.test$/.test(x.email || ""))) {
+    const { data: prof } = await admin.from("profiles").select("couple_id").eq("id", u.id).maybeSingle();
+    await admin.auth.admin.deleteUser(u.id);
+    if (prof?.couple_id) { const { count } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("couple_id", prof.couple_id); if (!count) await admin.from("couples").delete().eq("id", prof.couple_id); }
+  }
+}
+await dropThrowaways();
 const ts = Date.now();
 const SOLO = `solo-${ts}@duo.test`, WAIT = `wait-${ts}@duo.test`;
 for (const email of [SOLO, WAIT]) { const { error } = await admin.auth.admin.createUser({ email, password: "password123", email_confirm: true }); if (error) throw error; }
@@ -62,7 +72,7 @@ let inviteCode = null;
   await page.fill(".paper input.note-input", "Waiter"); await page.click(".paper .save-btn"); await page.waitForTimeout(800);
   await page.click('.paper .save-btn:has-text("Start a Duo")'); await page.waitForURL("**/waiting"); await page.waitForTimeout(1200);
   inviteCode = (await page.textContent(".big-code") || "").trim(); console.log("invite code:", inviteCode); await ctx.close(); }
-if (inviteCode && /^[A-Z0-9]{6}$/.test(inviteCode)) PUBLIC.push("/join/" + inviteCode);
+if (inviteCode && /^[A-Z0-9]{10}$/.test(inviteCode)) PUBLIC.push("/join/" + inviteCode);
 let problems = 0;
 async function check(page, label, path) {
   await page.goto(BASE + path); await page.waitForLoadState("networkidle"); await page.waitForTimeout(700);
@@ -100,4 +110,5 @@ for (const [label, width, height, mobile] of VIEWPORTS) {
   await ctx3.close();
 }
 await browser.close();
+await dropThrowaways();
 console.log(problems ? `\n${problems} problem(s)` : "\nresponsive audit clean 💛");

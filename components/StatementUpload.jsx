@@ -42,7 +42,7 @@ export default function StatementUpload({ acct, className = "link-btn", label = 
     <>
       <button type="button" className={className} disabled={busy} onClick={() => input.current?.click()}>{busy ? "reading the statement…" : label}</button>
       <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label={`a statement for ${acct.name}`}
-        onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20e6) { toast("that file is too big for a statement"); return; } setFile(f); setPw(""); go(f); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 20e6) { e.target.value = ""; toast("that file is too big for a statement"); return; } setFile(f); setPw(""); go(f); }} />
       <Sheet open={!!need} onClose={() => { setNeed(null); setFile(null); }} className="money-sheet">
         {need?.password ? (
           <div className="st-ask-pw">

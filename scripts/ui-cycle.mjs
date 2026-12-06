@@ -88,7 +88,10 @@ for (const [n, season, phase] of DAYS) {
   for (const [key, p] of Object.entries(pages)) {
     await open(p);
     const big = await p.locator(".hcw-big").innerText(), over = await p.locator(".hcw-over").innerText();
-    if (season === "late") check(/late/.test(big), `${key}: late → "${big}"`);
+    if (season === "late") {
+      check(/late/.test(big), `${key}: late → "${big}"`);
+      check(!/the winter after|fertile window/.test(await p.locator(".hcw").innerText()), `${key}: late → no "the winter after" or fertile window guessed (decisions 9, 17)`);
+    }
     else check(big.toLowerCase().includes(season) && over.toLowerCase().includes(phase), `${key}: "${over}" / "${big}"`);
     check(await p.locator(".hcw-pin").count() === 1, `${key}: today pin on the ribbon`);
     check(await noSideScroll(p), `${key}: no sideways scroll`);
@@ -99,10 +102,40 @@ for (const [n, season, phase] of DAYS) {
   }
 }
 
+// ── the cycle calendar on a late day (Reviewer 3's lead, Reviewer 4): today ⏳, no predicted period or 🌼 guessed
+// on the days still hanging on the late period, and "log it" only on her own phone ──
+await setDay(32);
+console.log("the cycle calendar while the period is 2 days late");
+const tomorrow = keyAdd(todayKey, 1);
+for (const [key, p] of Object.entries(pages)) {
+  await p.goto(BASE + "/cal/cycle"); await p.waitForSelector(".cw-grid"); await calm(p); await p.waitForTimeout(900);
+  check(/late/.test(await p.locator(".pane-sub").innerText()), `${key}: the calendar's header says late`);
+  check((await p.locator(".cw-day.tdy i").innerText().catch(() => "")) === "⏳", `${key}: today shows ⏳`);
+  const fut = await p.locator(".cw-day.fut").evaluateAll((els) => els.map((e) => e.querySelector("i")?.textContent || ""));
+  check(!fut.some((t) => t === "🌼" || t === "✨"), `${key}: no fertile days guessed ahead`);
+  if (tomorrow.slice(0, 7) === todayKey.slice(0, 7)) {
+    const tm = p.locator(".cw-day").nth(Number(tomorrow.slice(8)) - 1);
+    check(!(await tm.locator("i").count()) && !/cpred/.test(await tm.getAttribute("class")), `${key}: tomorrow isn't painted as a predicted period day`);
+    await tm.click(); await p.waitForTimeout(400);
+    const card = await p.locator(".day-panel").innerText();
+    check(/waiting on the late period/.test(card), `${key}: tomorrow's card says it waits on the late period`);
+    check(key.startsWith("zain") ? /Hamna logs it/.test(card) && !/you log it/.test(card) : /you log it/.test(card), `${key}: who logs it is right for this phone`);
+  }
+  await p.locator(".cw-day.tdy").click(); await p.waitForTimeout(300);
+  const todayCard = await p.locator(".day-panel").innerText();
+  check(key.startsWith("zain") ? /Hamna logs it/.test(todayCard) : /log it on the cycle page/.test(todayCard), `${key}: today's card tells the right person to log it`);
+  check(await noSideScroll(p), `${key}: no sideways scroll`);
+  await p.screenshot({ path: `${OUT}/${key}-calendar-late.png` });
+  // decision 17: the period after next isn't pencilled in either — next month has no predicted period or 🌼 at all
+  await p.getByRole("button", { name: "Next month" }).click(); await p.waitForTimeout(400);
+  const ahead = await p.locator(".cw-day").evaluateAll((els) => els.map((e) => ({ c: e.className, t: e.querySelector("i")?.textContent || "" })));
+  check(!ahead.some((x) => /cpred/.test(x.c) || ["🌸", "🌼", "✨"].includes(x.t)), `${key}: next month — no predicted period or fertile days while late`);
+}
+
 // ── care she can see: Zain ticks, Hamna sees, Zain unticks ──
 await setDay(2);
 const z = pages["zain-390"], hm = pages["hamna-390"];
-await open(z);
+await open(z); await open(hm); // her page is already open: the tick must reach it live (cycle_care is in the realtime tables)
 const firstJob = z.locator("button.hcw-job").first();
 const jobText = await firstJob.locator(".t").innerText();
 await firstJob.click(); await z.waitForTimeout(900);
@@ -111,6 +144,8 @@ check(await z.locator(".hcw-sent").count() === 1, "zain sees what she'll see");
 const { data: rows } = await admin.from("cycle_care").select("id, care").eq("from_user", ZAIN).eq("day", todayKey);
 rows?.forEach((r) => careIds.push(r.id));
 check(rows?.length === 1 && rows[0].care === "made you chai", `one cycle_care row: "${rows?.[0]?.care}"`);
+const live = await hm.locator(".hcw-fromhim", { hasText: "made you chai" }).first().waitFor({ timeout: 6000 }).then(() => true, () => false);
+check(live, "her open page shows the tick live, without a reload");
 await open(hm);
 const fh = await hm.locator(".hcw-fromhim").first().innerText().catch(() => "");
 check(/Zain/.test(fh) && /made you chai/.test(fh), `hamna sees "${fh.replace(/\n/g, " · ")}"`);

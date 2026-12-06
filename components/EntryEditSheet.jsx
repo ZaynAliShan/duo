@@ -92,7 +92,8 @@ export default function EntryEditSheet({ entry, onClose }) {
             ? <button className="g-del" onClick={() => { setToOffice(false); setV((x) => ({ ...x, amt: String(Math.round(entry.amount)), note: entry.note || "", item: "" })); setPart(home); }}>← keep it in General</button>
             : <>
               <button className="g-del" onClick={del}>{armed ? "really remove it? tap again 🥺" : "🗑 remove this entry"}</button>
-              {!isMoment && me?.office_on && <button className="g-del" onClick={startMove}>move to Office →</button>}
+              {/* not on a line a statement saved or matched (see OfficeEditSheet) */}
+              {!isMoment && me?.office_on && !entry?.statement_id && <button className="g-del" onClick={startMove}>move to Office →</button>}
             </>}
         </div>
       </div>

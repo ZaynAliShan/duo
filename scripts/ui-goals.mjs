@@ -66,10 +66,17 @@ for (const [email, who, sizes] of [["a@duo.test", "zain", [[390, 844, true], [12
     check(await noSideScroll(p), "…nothing scrolls sideways there either");
     await p.screenshot({ path: `${OUT}/${who}_${w}_jars.png`, fullPage: true });
     const first = p.locator(".gl-jarcard").first();
-    if (await first.locator(".contrib").count()) {
-      await first.locator(".contrib").first().click(); await p.waitForSelector(".sheet.show .amt-input");
+    // decision 22: the quick amounts say Rs and never add more than what's left (left = "Rs X to go")
+    const capped = await p.locator(".gl-jarcard").evaluateAll((cards) => cards.every((c) => {
+      const left = Number((c.querySelector(".gl-fact b")?.textContent || "").replace(/[^\d.]/g, ""));
+      return [...c.querySelectorAll(".gl-seg .contrib:not(.fill)")].every((b) => {
+        const m = b.textContent.replace(/\s/g, " ").match(/^\+Rs (\d+)k$/); return !!m && Number(m[1]) * 1000 < left; });
+    }));
+    check(capped, "every quick amount says “+Rs …k” and is less than what's left in its jar (fill it adds the rest)");
+    if (await first.locator(".gl-seg .contrib:not(.fill)").count()) {
+      await first.locator(".gl-seg .contrib:not(.fill)").first().click(); await p.waitForSelector(".sheet.show .amt-input");
       const typed = await p.waitForFunction(() => document.querySelector(".sheet.show .amt-input")?.value === "1000", null, { timeout: 2000 }).then(() => true, () => false);
-      check(typed, "+ 1k opens the add sheet with 1000 already in");
+      check(typed, "+Rs 1k opens the add sheet with 1000 already in");
       await p.keyboard.press("Escape"); await p.waitForTimeout(400);
       await first.locator(".contrib.other").click(); await p.waitForSelector(".sheet.show .amt-input");
       check(await p.locator(".sheet.show .amt-input").inputValue() === "", "other… opens it empty");

@@ -174,7 +174,7 @@ function PinSheet({ n, goals, onClose }) {
       <div className="sheet-label">pin to a calendar day</div>
       <DateField value={day} clearable placeholder="no day" ariaLabel="pin to a calendar day" onChange={setDay} />
       <div className="sheet-label">attach to a jar</div>
-      <select className="note-input" value={goal} onChange={(e) => setGoal(e.target.value)}>
+      <select aria-label="which jar it is about" className="note-input" value={goal} onChange={(e) => setGoal(e.target.value)}>
         <option value="">— none —</option>
         {goals.map((g) => <option key={g.id} value={g.id}>{g.emoji} {g.name}</option>)}
       </select>

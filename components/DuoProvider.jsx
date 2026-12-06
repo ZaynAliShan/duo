@@ -9,11 +9,12 @@ const Ctx = createContext(null);
 export const useDuo = () => useContext(Ctx);
 
 const LIVE_TABLES = ["profiles", "couples", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions",
-  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports", "statements", "income", "account_moves", "budget_months", "budget_lines", "office_regulars"];
+  "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports", "statements", "income", "account_moves", "budget_months", "budget_lines", "office_regulars", "cycle_care"];
 const OFFICE_TABLES = ["office_expenses", "office_imports"];
 const MONEY_TABLES = ["statements", "income", "account_moves"];
 const BUDGET_TABLES = ["budget_months", "budget_lines"];
 const REGULAR_TABLES = ["office_regulars"];
+const CARE_TABLES = ["cycle_care"];
 
 /** Unwrap a supabase response or throw — pages must not render "Rs 0" on a failed fetch. */
 export function must(res) {
@@ -33,6 +34,10 @@ export function DuoProvider({ userId, children }) {
   const [accountsReady, setAccountsReady] = useState(false); // false until the table answers — the "paid with" row hides itself
   const [budgetReady, setBudgetReady] = useState(false);     // the Budget tables answer (code can reach a server before its migration)
   const [regularsReady, setRegularsReady] = useState(false); // office_regulars answers ("↻ regular bills" corrections)
+  const [careReady, setCareReady] = useState(false); // cycle_care answers (the care ticks on Her cycle)
+  const [cycleMine, setCycleMine] = useState(false); // I've logged a period: this page is "My cycle" on my phone
+  const [cycleTheirs, setCycleTheirs] = useState(false); // I can see my partner's (she shares): "Her cycle"; neither → "Cycle"
+  const cycleMineRef = useRef(false), cycleTheirsRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [theme, setTheme] = useState("light");
@@ -52,28 +57,43 @@ export function DuoProvider({ userId, children }) {
     setLoadError(null);
     setMe(mine || null);
     if (mine?.couple_id) {
-      const [{ data: c }, { data: members }, { data: cats }, { data: accs, error: accErr }, { error: budgetErr }, { error: regErr }] = await Promise.all([
+      const [{ data: c, error: cErr }, { data: members, error: memErr }, { data: cats, error: catErr }, { data: accs, error: accErr }, { error: budgetErr }, { error: regErr }, { error: careErr }, { data: myCycle, error: cycErr }, { data: theirCycle, error: cyc2Err }] = await Promise.all([
         supabase.from("couples").select("*").eq("id", mine.couple_id).maybeSingle(),
         supabase.from("profiles").select("*").eq("couple_id", mine.couple_id),
         supabase.from("categories").select("*").eq("couple_id", mine.couple_id).order("sort"),
         supabase.from("accounts").select("*").eq("couple_id", mine.couple_id).order("created_at"),
         supabase.from("budget_months").select("month").eq("couple_id", mine.couple_id).limit(1),
         supabase.from("office_regulars").select("name_key").eq("couple_id", mine.couple_id).limit(1),
+        supabase.from("cycle_care").select("id").eq("couple_id", mine.couple_id).limit(1),
+        supabase.from("cycles").select("id").eq("user_id", userId).limit(1), // do I log a cycle? (the nav says "My cycle")
+        supabase.from("cycles").select("id").eq("couple_id", mine.couple_id).neq("user_id", userId).limit(1), // can I see hers? ("Her cycle")
       ]);
       if (seq !== loadSeq.current) return;
-      setCouple(c || null);
-      const p = (members || []).find((m) => m.id !== userId) || null;
-      partnerName.current = p?.display_name || "your person";
-      setPartner(p);
-      setCategories(cats || []);
-      setAccounts(accs || []); setAccountsReady(!accErr); setBudgetReady(!budgetErr); setRegularsReady(!regErr);
-      if (hadPartner.current === false && p) {
-        toast("You're linked! 🎉");
-        confettiRef.current?.();
+      // a request that failed (a phone waking up on a flaky network) keeps what was there: it must not look like the
+      // couple, its categories or the partner vanished — and the next good load mustn't cheer "You're linked!" again
+      if (!cErr) setCouple(c || null);
+      if (!memErr) {
+        const p = (members || []).find((m) => m.id !== userId) || null;
+        partnerName.current = p?.display_name || "your person";
+        setPartner(p);
+        if (hadPartner.current === false && p) {
+          toast("You're linked! 🎉");
+          confettiRef.current?.();
+        }
+        hadPartner.current = !!p;
       }
-      hadPartner.current = !!p;
+      if (!catErr) setCategories(cats || []);
+      // the same for the cards and the "is this table there?" probes: a failed request on a reload keeps what the last
+      // good load said (an empty wallet or a vanished Budget tab after a flaky wake-up). The first load starts at
+      // [] / false, so a server without the table still answers "not there".
+      if (!accErr) { setAccounts(accs || []); setAccountsReady(true); }
+      if (!budgetErr) setBudgetReady(true);
+      if (!regErr) setRegularsReady(true);
+      if (!careErr) setCareReady(true);
+      if (!cycErr) { cycleMineRef.current = !!myCycle?.length; setCycleMine(cycleMineRef.current); }
+      if (!cyc2Err) { cycleTheirsRef.current = !!theirCycle?.length; setCycleTheirs(cycleTheirsRef.current); }
     } else {
-      setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false); setBudgetReady(false); setRegularsReady(false);
+      setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false); setBudgetReady(false); setRegularsReady(false); setCareReady(false); setCycleMine(false); setCycleTheirs(false); cycleMineRef.current = cycleTheirsRef.current = false;
     }
     setLoading(false);
   }, [userId]);
@@ -129,6 +149,10 @@ export function DuoProvider({ userId, children }) {
       const ev = { table, type: payload.eventType, new: payload.new, old: payload.old };
       listeners.current.forEach((fn) => { try { fn(ev); } catch (e) { console.error(e); } });
       if (table === "profiles" || table === "couples" || table === "categories" || table === "accounts") load();
+      // the first period logged by me (or one of hers I can see), or the last one removed, renames the nav between
+      // "Cycle", "My cycle" and "Her cycle". A delete carries only the id, so any delete is checked — but only while
+      // there are periods logged. (Her sharing switched on or off reloads through "profiles".)
+      if (table === "cycles" && ((payload.eventType === "INSERT" && (payload.new?.user_id === userId ? !cycleMineRef.current : !cycleTheirsRef.current)) || (payload.eventType === "DELETE" && (cycleMineRef.current || cycleTheirsRef.current)))) load();
       if (table === "pings" && payload.eventType === "INSERT" && payload.new?.from_user !== userId) {
         toast(`💛 ${partnerName.current} is thinking of you`);
       }
@@ -140,6 +164,7 @@ export function DuoProvider({ userId, children }) {
       if (MONEY_TABLES.includes(table) && !moneyReady) return;
       if (BUDGET_TABLES.includes(table) && !budgetReady) return;
       if (REGULAR_TABLES.includes(table) && !regularsReady) return;
+      if (CARE_TABLES.includes(table) && !careReady) return;
       const filter = table === "couples" ? `id=eq.${couple.id}` : `couple_id=eq.${couple.id}`;
       ch.on("postgres_changes", { event: "INSERT", schema: "public", table, filter }, fanOut(table));
       ch.on("postgres_changes", { event: "UPDATE", schema: "public", table, filter }, fanOut(table));
@@ -161,7 +186,7 @@ export function DuoProvider({ userId, children }) {
     const onWake = () => { if (document.visibilityState === "visible") { load(); listeners.current.forEach((fn) => { try { fn({ table: "*", type: "RESYNC" }); } catch {} }); } };
     document.addEventListener("visibilitychange", onWake);
     return () => { document.removeEventListener("visibilitychange", onWake); supabase.removeChannel(ch); };
-  }, [couple?.id, userId, load, accountsReady, officeReady, moneyReady, budgetReady, regularsReady]);
+  }, [couple?.id, userId, load, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, careReady]);
 
   // solo mode (or a profile row that hasn't landed yet): nothing to subscribe to — poll, but only while
   // the tab is actually on screen, and back off once it's clearly a long wait
@@ -188,7 +213,7 @@ export function DuoProvider({ userId, children }) {
     if (loading || !me) return;
     const onb = pathname.startsWith("/onboarding"), wait = pathname.startsWith("/waiting");
     if (!me.display_name && !onb) router.replace("/onboarding");
-    else if (me.display_name && !me.couple_id && !onb && !wait) router.replace("/onboarding");
+    else if (me.display_name && !me.couple_id && !onb) router.replace("/onboarding"); // /waiting too: with no Duo there's no code to wait on
     else if (me.couple_id && partner && (wait || (onb && me.display_name))) router.replace("/today");
   }, [loading, me, partner, pathname]);
 
@@ -197,7 +222,7 @@ export function DuoProvider({ userId, children }) {
     .sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))), [accounts, userId]);
 
   const value = useMemo(() => ({
-    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, cycleMine, cycleTheirs, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
     accountOf: (id) => (id ? accounts.find((a) => a.id === id) || null : null),
     tz: couple?.timezone || "Asia/Karachi",
     who: (uid) => (uid === userId ? "you" : "him"),
@@ -205,12 +230,13 @@ export function DuoProvider({ userId, children }) {
     letterOf: (uid) => initials(uid === userId ? me?.display_name : partner?.display_name),
     setConfetti: (fn) => { confettiRef.current = fn; },
     confetti: () => confettiRef.current?.(),
-  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, loading, loadError, theme, userId]);
+  }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, cycleMine, cycleTheirs, loading, loadError, theme, userId]);
 
   return (
     <Ctx.Provider value={value}>
       {children}
-      {toasts.map((t) => <div key={t.id} className={"toast" + (t.bye ? " bye" : "")}>{t.msg}</div>)}
+      {/* one live region that is always there: a region that arrives already filled is often not read out */}
+      <div role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={"toast" + (t.bye ? " bye" : "")}>{t.msg}</div>)}</div>
     </Ctx.Provider>
   );
 }

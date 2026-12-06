@@ -10,6 +10,7 @@ const { chromium } = await import(pwDir ? `${pwDir}/node_modules/playwright/inde
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { daysUntil } from "../lib/fmn.js";
 
 const BASE = process.argv[2] || "http://localhost:3000";
 const OUT = new URL("../shots/fmn", import.meta.url).pathname;
@@ -73,7 +74,8 @@ for (const [email, who, partner, sizes] of [["a@duo.test", "zain", "Hamna", [[39
     check(await p.locator(".mn-tag").count() === 3, "three tags: theirs, yours, ours");
     if (who === "zain") {
       check(await p.locator(".mn-notice", { hasText: "coriander" }).count() === 1, "allergies become the allergy notice");
-      check(await p.locator(".mn-cd", { hasText: "98 days to go" }).count() === 1, "her birthday counts down (98 days)");
+      const toBday = daysUntil("14 Mar"); // date-proof (it said 98, true only on 6 Dec — Reviewer 5)
+      check(await p.locator(".mn-cd", { hasText: `${toBday} days to go` }).count() === 1, `her birthday counts down (${toBday} days)`);
     } else check(await p.locator(".mn-cd.soon").count() === 1 && await p.locator(".mn-ring").count() === 1, "his birthday is soon → chalk circle");
     await p.screenshot({ path: `${OUT}/${who}_${w}_board.png`, fullPage: true });
     check(await noSideScroll(p), "nothing scrolls sideways on the board");

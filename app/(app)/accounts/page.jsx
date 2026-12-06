@@ -17,7 +17,7 @@ import { fmt, todayKey, fromKey } from "@/lib/format";
 import { walletNames } from "@/lib/nav";
 
 const colorOf = (a, all) => a.color || WALLET_COLORS[Math.max(0, all.findIndex((x) => x.id === a.id)) % WALLET_COLORS.length];
-const OUTS = [["office", "🏢 Office", "#E8A95B"], ["general", "🍜 General", "var(--coral)"], ["cashOut", "💵 Cash taken out", "#C9B49A"], ["sent", "🤝 Sent to someone", "#8E9CC9"]];
+const OUTS = [["office", "🏢 Office", "#E8A95B"], ["general", "🍜 General", "var(--coral)"], ["cashOut", "💵 Cash taken out", "#C9B49A"], ["sent", "🤝 Sent to someone", "#8E9CC9"], ["moved", "↗️ Moved to other cards", "#9FB8AD"]];
 
 /** Accounts 💼 ("Zain's money") — a wallet of the cards that keep a balance. One card is in front; tap one behind it
  *  and it's pulled out to the right and dropped in front, while the old one tucks back in from the left (the "shuffle").
@@ -32,7 +32,7 @@ export default function AccountsPage() {
     return fetchMoney(supabase, couple, tracked, { tz, month, officeReady });
   }, [key, month, moneyReady, officeReady]);
   // the newest few rows on each card, for the 3 lines on the card in front (lib/latest.js)
-  const [lat] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
+  const [lat, , latErr] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchLatest(supabase, couple, tracked, { tz, officeReady });
   }, [key, moneyReady, officeReady]);
@@ -48,7 +48,7 @@ export default function AccountsPage() {
         <h2 className="pane-title">Accounts 💼</h2>
         <div className="sp-card of-off">
           <p className="say">a wallet for your bank accounts <span aria-hidden="true">💼</span></p>
-          <p className="of-off-p">Tell Duo what the bank shows today. It keeps the balance going from what you log — and every two weeks it asks for the bank's number again. {partner ? `${partner.display_name} can see it; only you change it.` : ""}</p>
+          <p className="of-off-p">Tell Duo what the bank shows today. It keeps the balance going from what you log — and about once a month it asks for the bank's number again. {partner ? `${partner.display_name} can see it; only you change it.` : ""}</p>
           <button className="save-btn" style={{ marginTop: 12 }} onClick={() => setSetup(true)}>{cards.length ? "Keep a balance for a card 💛" : "Add a bank account 💛"}</button>
         </div>
         <CardSheet open={setup} onClose={() => setSetup(false)} acct={null} today={today} mine={myAccounts} />
@@ -57,7 +57,7 @@ export default function AccountsPage() {
   }
   if (!d) return (<><h2 className="pane-title">{title}</h2>
     {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <div className="scrap-empty" aria-live="polite">opening the wallet… 💛</div>}</>);
-  return <Wallet d={d} lat={lat} tracked={tracked} today={today} month={month} title={title} owners={owners} error={error} refresh={refresh} />;
+  return <Wallet d={d} lat={lat} latErr={!!latErr} tracked={tracked} today={today} month={month} title={title} owners={owners} error={error} refresh={refresh} />;
 }
 
 /** The page's name. Its one owner can tap it and call it something else ("His Income Stream"); empty goes back to "<name>'s money". */
@@ -79,12 +79,14 @@ function Title({ title, canRename }) {
   return <h2 className="pane-title"><button type="button" className="acc-title" aria-label={`${title} — rename this page`} onClick={() => setEdit(me.wallet_name || "")}>{title}</button></h2>;
 }
 
-function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }) {
+function Wallet({ d, lat, latErr, tracked, today, month, title, owners, error, refresh }) {
   const { me, myAccounts, nameOf, accountOf, categories } = useDuo();
   const [frontId, setFrontId] = useState(null);
   const [sheet, setSheet] = useState(null); // { kind: income | move | bank | card | line | all | entry | office, row?, acct?, line? }
   // each card's transactions as lines, newest first (lib/latest.js): the card in front shows 3
-  const lineOpts = useMemo(() => ({ catOf: (id) => categories.find((c) => c.id === id) || null, accountOf, emojiOf: acctEmoji }), [categories, accountOf]);
+  // statementAccount: a transfer both cards' statements saved is one line, this card's own copy (decision 13)
+  const stAcct = useMemo(() => new Map(d.statements.map((s) => [s.id, s.account_id])), [d.statements]);
+  const lineOpts = useMemo(() => ({ catOf: (id) => categories.find((c) => c.id === id) || null, accountOf, emojiOf: acctEmoji, statementAccount: (id) => stAcct.get(id) || null }), [categories, accountOf, stAcct]);
   const lines = useMemo(() => (lat ? Object.fromEntries(tracked.map((a) => [a.id, lat[a.id] ? linesOn(a, lat[a.id], lineOpts) : []])) : null), [lat, tracked, lineOpts]);
   const front = tracked.find((a) => a.id === frontId) || tracked[0];
   const bals = useMemo(() => Object.fromEntries(tracked.map((a) => [a.id, balanceOf(a, d)])), [d, tracked]);
@@ -139,9 +141,12 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
   const [arriving, setArriving] = useState(true);
   useEffect(() => { const t = setTimeout(() => setArriving(false), 2200); return () => clearTimeout(t); }, []);
 
-  const W = Math.max(flow.inc, flow.out) || 1;
+  const W = Math.max(flow.came, flow.out) || 1;
   const mName = format(fromKey(month + "-01"), "MMMM");
-  const expectedOn = (a, day) => balanceOf(a, d, { asOf: day })?.amount ?? null;
+  // only from the day Duo's balance starts: before it, Duo has nothing to compare with (and a number for an
+  // earlier day doesn't change the balance — the newer one keeps counting)
+  const expectedOn = (a, day) => { const b = balanceOf(a, d, { asOf: day }); return b && day >= b.start.on ? b.amount : null; };
+  const startOn = (a) => balanceOf(a, d)?.start.on ?? null;
 
   return (
     <div className={"acc-page" + (arriving ? " acc-arrive" : "")}>
@@ -152,7 +157,7 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
       {office.length > 0 && <div className="acc-sum acc-office"><span className="k" title={office.map((a) => a.name).join(", ")}>🏢 office money, kept apart</span><span className="v"><i>Rs</i><CountUp n={officeTotal} f={(x) => Math.round(x).toLocaleString("en-PK")} ms={1000} /></span></div>}
       {due.length > 0 && <div className="acc-remind" role="status">🧾 <span><b>Balance check time.</b> {due.length === 1 ? `${due[0].name}: add a statement` : "Tap an account 🧾 and add a statement"}, or type what the bank says.</span></div>}
 
-      <div className="wallet" role="list" aria-label="your accounts — tap one to bring it to the front">
+      <div className="wallet" role="list" aria-label="the accounts — tap one to bring it to the front">
         {order.map((a, idx) => {
           const ab = bals[a.id], isFront = a.id === front.id, isDue = a.owner_id === me.id && checkDue(ab?.start, today);
           return (
@@ -167,6 +172,7 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
                 <span className="wc-rt"><span className="wc-amt">{isDue ? "🧾 " : ""}{ab ? fmt(ab.amount) : "—"}</span><span className="wc-lbl">{a.label || ""}</span></span></div>
               <div className="wc-big"><i>about</i>{ab ? <CountUp n={ab.amount} f={(x) => fmt(Math.round(x))} delay={150} /> : "—"}</div>
               <div className="wc-wk">{ab ? <>bank said {officeFmt(ab.start.amount)} on {shortDay(ab.start.on)}{ab.items.length ? ` · ${ab.since < 0 ? "−" : "+"}${officeFmt(Math.abs(ab.since))} since` : ""}</> : "no starting balance yet"}</div>
+              {isFront && !lines && latErr && <div className="wl-face"><p className="wl-none">couldn't load this card's latest lines just now</p></div>}
               {isFront && lines && <Latest lines={lines[a.id] || []} today={today} onLine={(l) => setSheet({ kind: "line", line: l })} onAll={() => setSheet({ kind: "all", acct: a })} />}
             </div>
           );
@@ -176,22 +182,24 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
       <div className="w-under" ref={underRef} aria-live="polite">
         {b ? <>
           <div className={"wu-foot" + (isMine && checkDue(b.start, today) ? " due" : "")}>
-            <span>{isMine && checkDue(b.start, today) ? "🧾 balance check time" : `next check around ${shortDay(nextCheckOf(b.start))}`}</span>
+            <span>{isMine && checkDue(b.start, today) ? "🧾 balance check time" : checkDue(b.start, today) ? "a balance check is due" : `next check around ${shortDay(nextCheckOf(b.start))}`}</span>
             {isMine && <button type="button" className="chipbtn" onClick={() => setSheet({ kind: "bank", acct: front })}>the bank says…</button>}
           </div>
         </> : <div className="wu-ev"><span>{isMine ? "give it a starting balance to see it here" : "no starting balance yet"}</span><span /></div>}
         {isMine && <div className="wu-links"><StatementUpload acct={front} /><button type="button" className="link-btn" onClick={() => setSheet({ kind: "card", acct: front })}>this card ✎</button></div>}
         {sts.length > 0 && <div className="wu-sts">{sts.map((s) => (
-          <div key={s.id} className="wu-st"><span>{s.entered === "read" ? `🧾 statement · ${s.period_start ? shortDay(s.period_start) + " – " : ""}${shortDay(s.period_end)}` : `you typed ${officeFmt(Number(s.closing_balance))} · ${shortDay(s.period_end)}`}</span>{isMine && <RemoveCheck st={s} />}</div>
+          <div key={s.id} className="wu-st"><span>{s.entered === "read" ? `🧾 statement · ${s.period_start ? shortDay(s.period_start) + " – " : ""}${shortDay(s.period_end)}` : `${s.user_id === me.id ? "you" : nameOf(s.user_id)} typed ${officeFmt(Number(s.closing_balance))} · ${shortDay(s.period_end)}`}</span>{isMine && <RemoveCheck st={s} />}</div>
         ))}</div>}
       </div>
 
       <section className="sp-card acc-flow">
         <h4>{mName} so far</h4>
-        {flow.inc ? <>
+        {flow.came ? <>
           <div className="af-bar" aria-hidden="true">{OUTS.filter(([k]) => flow[k]).map(([k, , c]) => <span key={k} style={{ width: `${(flow[k] / W) * 100}%`, background: c }} />)}{flow.left > 0 && <span className="left" style={{ width: `${(flow.left / W) * 100}%` }} />}</div>
           <div className="af-leg">
-            <span className="k">⬇ came in</span><span className="v">{fmt(flow.inc)}</span>
+            <span className="k">⬇ came in</span><span className="v">{fmt(flow.came)}</span>
+            {/* money from one of your own cards Duo keeps no balance for came in too (decision 24, the other half of 14) */}
+            {flow.movedIn > 0 && <><span className="k sub">↙️ of it, from other cards</span><span className="v sub">{fmt(flow.movedIn)}</span></>}
             {OUTS.filter(([k]) => flow[k]).map(([k, l, c]) => <Fragment key={k}><span className="k"><i style={{ background: c }} />{l}</span><span className="v">−{fmt(flow[k])}</span></Fragment>)}
             <span className="k tot">{flow.left >= 0 ? "stayed in the accounts" : "more went out than came in"}</span><span className="v tot">{fmt(Math.abs(flow.left))}</span>
           </div>
@@ -212,7 +220,7 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
 
       <IncomeSheet open={sheet?.kind === "income"} onClose={() => setSheet(null)} row={sheet?.row} today={today} intoChoices={myAccounts} startInto={isMine ? front.id : null} />
       <MoveSheet open={sheet?.kind === "move"} onClose={() => setSheet(null)} row={sheet?.row} today={today} mine={myAccounts} startFrom={isMine ? front.id : null} />
-      <BankSheet open={sheet?.kind === "bank"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} expectedOn={expectedOn} />
+      <BankSheet open={sheet?.kind === "bank"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} expectedOn={expectedOn} startOn={startOn} />
       <CardSheet open={sheet?.kind === "card"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} />
       <LineSheet line={sheet?.kind === "line" ? sheet.line : null} acct={sheet?.line ? tracked.find((a) => a.id === sheet.acctId) || front : front} today={today}
         onClose={() => setSheet(null)} onEdit={(l) => setSheet(l.table === "income" ? { kind: "income", row: l.row } : l.table === "account_moves" ? { kind: "move", row: l.row }
@@ -227,11 +235,24 @@ function Wallet({ d, lat, tracked, today, month, title, owners, error, refresh }
 /** Take a bank number back out (two taps): the balance goes back to the one before it. A statement read from a file
  *  also takes out everything it added and puts matched entries back on the card they were on (remove_statement). */
 function RemoveCheck({ st }) {
-  const { supabase, toast } = useDuo();
+  const { supabase, couple, accountOf, toast } = useDuo();
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 6000); return () => clearTimeout(t); }, [armed]);
   async function go() {
     if (!armed) { setArmed(true); return; }
+    if (st.entered === "read") {
+      // another card's statement that showed one of this statement's transfers counts on it ("move:<id>",
+      // lib/statements/review.js): taking this one out first would leave that card off by the transfer — and
+      // reading this one again would take it off a second time. That one goes first (Reviewer 5).
+      const [{ data: mv, error: e1 }, { data: sts, error: e2 }] = await Promise.all([
+        supabase.from("account_moves").select("id").eq("statement_id", st.id),
+        supabase.from("statements").select("id,account_id,ignored").eq("couple_id", couple.id).neq("id", st.id),
+      ]);
+      if (e1 || e2) { setArmed(false); toast("couldn't check it just now — try again"); return; }
+      const notes = new Set((mv || []).map((m) => "move:" + m.id));
+      const leans = (sts || []).find((x) => Array.isArray(x.ignored) && x.ignored.some((i) => notes.has(i)));
+      if (leans) { setArmed(false); toast(`${accountOf(leans.account_id)?.name || "Another card"}'s statement shows a transfer on this one too — take that statement out first 💛`); return; }
+    }
     const { error } = st.entered === "read" ? await supabase.rpc("remove_statement", { p_id: st.id }) : await supabase.from("statements").delete().eq("id", st.id);
     if (error) toast("couldn't remove it — " + error.message); else toast(st.entered === "read" ? "statement removed — everything it added is gone 💛" : `the ${shortDay(st.period_end)} number is gone 💛`);
   }
@@ -271,7 +292,7 @@ function Latest({ lines, today, onLine, onAll }) {
   return (
     <div className="wl-face">
       {top.length ? top.map((l) => <Line key={l.key} l={l} today={today} onClick={() => onLine(l)} />)
-        : <p className="wl-none">nothing on this card yet — it shows here as soon as you log something 💛</p>}
+        : <p className="wl-none">nothing on this card yet — it shows here as soon as something is logged 💛</p>}
       {lines.length > 0 && <div className="wl-ff"><button type="button" className="wl-all" onClick={onAll}>See all ›</button></div>}
     </div>
   );
@@ -279,7 +300,7 @@ function Latest({ lines, today, onLine, onAll }) {
 
 /** Tap a line: version A of ../mockups/wallet/duo-wallet-line-popup-options.html (Zain, 5 Dec) — icon, name and amount; one sentence
  *  (where it went, which day) with what it counts as; a two-step track "✎ logged → 🧾 on the statement";
- *  one coloured button (edit — only on your own lines) and "done". */
+ *  one coloured button (edit — only on your own lines, not on ones a statement added) and "done". */
 function LineSheet({ line: l, acct, today, onClose, onEdit }) {
   const { me } = useDuo();
   const who = useWho();
@@ -311,7 +332,9 @@ function LineSheet({ line: l, acct, today, onClose, onEdit }) {
           </div>
         </div>
         <div className="lp-btns">
-          {mine && <button type="button" className="save-btn" onClick={() => onEdit(l)}>✎ edit</button>}
+          {/* a line a statement added (refunds and corrections included) has no edit: the bank's number already holds
+              it, so an edit could never change the balance — it goes when its statement is taken out (decision 7, 6 Dec) */}
+          {mine && !(l.bank && !l.hand) && !(l.table === "account_moves" && (l.row.kind === "refund" || l.row.kind === "adjust")) && <button type="button" className="save-btn" onClick={() => onEdit(l)}>✎ edit</button>}
           <button type="button" className="lp-done" onClick={onClose}>done</button>
         </div>
       </>}

@@ -120,10 +120,11 @@ export default function ExpenseSentence({ v, set, part, setPart, home = "amt", t
 
         {part === "pay" && (
           <>
+            {/* General needs "paid with": tapping the chosen one keeps it (Zain, 6 Dec). Office may be untagged: tapping it again clears it */}
             <div className="pick-row" role="group" aria-label="paid with">
               {payChoices.map((a) => (
                 <button key={a.id} type="button" className={"pick" + (v.acct === a.id ? " on" : "")} aria-pressed={v.acct === a.id}
-                  onClick={() => choose({ acct: v.acct === a.id ? null : a.id })}>{acctEmoji(a)} {a.name}</button>
+                  onClick={() => choose({ acct: office && v.acct === a.id ? null : a.id })}>{acctEmoji(a)} {a.name}</button>
               ))}
               <button type="button" className={"pick add" + (adding ? " on" : "")} aria-expanded={adding} aria-label="add a card or another payment method"
                 onClick={() => setAdding((x) => !x)}>＋</button>

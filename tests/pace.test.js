@@ -32,3 +32,11 @@ describe("paceLine is kind in every branch", () => {
   it("handles a passed date softly", () => expect(cases[5]).toMatch(/no rush/));
   it("celebrates full", () => expect(cases[7]).toMatch(/🎉/));
 });
+
+describe("paceLine on the target day itself (Reviewer 4)", () => {
+  it("doesn't say the date has passed on the day", () => {
+    const at = new Date("2026-12-06T09:00:00");
+    expect(paceLine({ saved: 1000, target: 5000, target_date: "2026-12-06" }, at)).not.toMatch(/passed/);
+    expect(paceLine({ saved: 1000, target: 5000, target_date: "2026-12-05" }, at)).toMatch(/passed/);
+  });
+});

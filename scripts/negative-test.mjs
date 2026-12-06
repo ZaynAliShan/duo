@@ -453,7 +453,70 @@ console.log("budget: one plan per card a month, written only through its functio
   check(Number(prevStill?.amount) === 3000, "…and last month is left as it was");
 }
 
+console.log("join theirs instead (both pressed Start a Duo — decision 15)");
+const D = await userClient(`d${stamp}@duo.test`), E = await userClient(`e${stamp}@duo.test`);
+const dId = (await D.auth.getUser()).data.user.id, eId = (await E.auth.getUser()).data.user.id;
+{
+  const { data: dDuo } = await D.rpc("create_couple"), { data: eDuo } = await E.rpc("create_couple");
+  const { data: dCats } = await D.from("categories").select("id").limit(1);
+  await D.from("entries").insert({ couple_id: dDuo.couple_id, user_id: dId, kind: "expense", amount: 300, category_id: dCats[0].id, note: "while waiting" });
+  const { error: plain } = await D.rpc("redeem_invite", { p_code: eDuo.code });
+  check(!!plain, "redeem_invite still refuses someone already in a Duo");
+  const { error: bad } = await D.rpc("join_instead", { p_code: "ZZZZZZZZZZ" });
+  const { data: dStill } = await D.from("profiles").select("couple_id").eq("id", dId).single();
+  check(!!bad && dStill?.couple_id === dDuo.couple_id, "a wrong code changes nothing — still in their own Duo" + (bad ? "" : " — ALLOWED"));
+  const { error: own } = await D.rpc("join_instead", { p_code: dDuo.code });
+  check(!!own && /own invite/.test(own.message), "their own code is refused");
+  const { error: full } = await A.rpc("join_instead", { p_code: eDuo.code });
+  check(!!full && /two people/.test(full.message), "someone in a full Duo can't leave it this way");
+  const { error: anonJ } = await anon.rpc("join_instead", { p_code: eDuo.code });
+  check(!!anonJ, "anon cannot call join_instead");
+  const { data: joined, error: jErr } = await D.rpc("join_instead", { p_code: eDuo.code });
+  const { data: dNow } = await D.from("profiles").select("couple_id").eq("id", dId).single();
+  const { count: oldLeft } = await admin.from("couples").select("id", { count: "exact", head: true }).eq("id", dDuo.couple_id);
+  const { count: oldRows } = await admin.from("entries").select("id", { count: "exact", head: true }).eq("couple_id", dDuo.couple_id);
+  check(!jErr && joined === eDuo.couple_id && dNow?.couple_id === eDuo.couple_id, "the other code links them into that Duo" + (jErr ? " — " + jErr.message : ""));
+  check(oldLeft === 0 && oldRows === 0, "their one-person Duo is gone, with what was logged in it (nothing orphaned)");
+  const { data: dCash } = await D.from("accounts").select("id").eq("owner_id", dId).eq("kind", "cash").eq("archived", false);
+  check(dCash?.length === 1, "Cash is waiting for them in the new Duo");
+  const { data: eSees } = await E.rpc("couple_members");
+  check(eSees?.length === 2, "the other person sees them arrive");
+  const { error: again } = await E.rpc("join_instead", { p_code: dDuo.code });
+  check(!!again, "a full Duo can't be left by joining a gone one");
+}
+
+console.log("join theirs instead — both paste each other's code at the same moment (the deadlock, fixed 7 Dec)");
+const racers = [];
+{
+  // before the fix, 6 of 8 such rounds ended in "deadlock detected" for one of the two
+  let dead = 0, linked = 0, bothOk = 0, gone = 0; const ROUNDS = 4;
+  for (let r = 0; r < ROUNDS; r++) {
+    const F = await userClient(`f${stamp}${r}@duo.test`), G = await userClient(`g${stamp}${r}@duo.test`);
+    racers.push(F, G);
+    const fId = (await F.auth.getUser()).data.user.id, gId = (await G.auth.getUser()).data.user.id;
+    const { data: fDuo } = await F.rpc("create_couple"), { data: gDuo } = await G.rpc("create_couple");
+    const [a, b] = await Promise.all([F.rpc("join_instead", { p_code: gDuo.code }), G.rpc("join_instead", { p_code: fDuo.code })]);
+    if ([a.error, b.error].some((e) => /deadlock/i.test(e?.message || ""))) dead++;
+    const { data: ps } = await admin.from("profiles").select("couple_id").in("id", [fId, gId]);
+    const one = ps?.length === 2 && !!ps[0].couple_id && ps[0].couple_id === ps[1].couple_id;
+    if (one) linked++;
+    if (one && !a.error && !b.error && a.data === ps[0].couple_id && b.data === ps[0].couple_id) bothOk++;
+    const { count: left } = await admin.from("couples").select("id", { count: "exact", head: true }).in("id", [fDuo.couple_id, gDuo.couple_id]);
+    if (left === 1) gone++;
+  }
+  check(dead === 0, `no "deadlock detected" in ${ROUNDS} rounds (${dead})`);
+  check(linked === ROUNDS && gone === ROUNDS, `every round ends with the two in one Duo and the other one-person Duo gone (${linked}/${ROUNDS}, ${gone}/${ROUNDS})`);
+  check(bothOk === ROUNDS, `…and both phones are told they're linked (${bothOk}/${ROUNDS})`);
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall good — a third account sees nothing 💛");
 // cleanup
-for (const c of [A, B, C]) { const id = (await c.auth.getUser()).data.user.id; await admin.auth.admin.deleteUser(id); }
+// the throwaway users, and the Duos they leave empty (only theirs: a Duo is removed only when nobody is left in it)
+const made = []; for (const c of [A, B, C, D, E, ...racers]) made.push((await c.auth.getUser()).data.user.id);
+const { data: theirDuos } = await admin.from("profiles").select("couple_id").in("id", made);
+for (const id of made) await admin.auth.admin.deleteUser(id);
+for (const cpl of new Set((theirDuos || []).map((p) => p.couple_id).filter(Boolean))) {
+  const { count } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("couple_id", cpl);
+  if (!count) await admin.from("couples").delete().eq("id", cpl);
+}
 process.exit(fails ? 1 : 0);

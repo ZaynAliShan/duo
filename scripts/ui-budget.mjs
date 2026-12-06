@@ -11,7 +11,7 @@ const { chromium } = await import(pwDir ? `${pwDir}/node_modules/playwright/inde
   .catch(() => { console.error("playwright not found — `npm i -D playwright && npx playwright install chromium`, or set PLAYWRIGHT_DIR"); process.exit(2); });
 import { createClient } from "@supabase/supabase-js";
 import { execSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 
 const BASE = process.argv[2] || "http://localhost:3000";
 const OUT = new URL("../shots/budget", import.meta.url).pathname;
@@ -63,6 +63,17 @@ const PREV = (() => { const [y, m] = MONTH.split("-").map(Number); return new Da
 const prevName = new Date(PREV + "T12:00:00").toLocaleString("en-US", { month: "long" });
 const { data: cats } = await admin.from("categories").select("*").eq("couple_id", cid).eq("archived", false).order("sort");
 const food = cats.find((c) => c.name === "Food") || cats[0], groc = cats.find((c) => c.name === "Groceries") || cats[1];
+// his first card is a made-up one that keeps no balance: a real card's balance caps what it can plan (the test couple
+// has cards with balances since seed-fresh.mjs), and these steps plan Rs 100,000 and more. It goes at the end.
+const dropMadeUp = async () => {
+  const { data: old } = await admin.from("accounts").select("id").eq("couple_id", cid).like("name", "uibud %");
+  const ids = (old || []).map((a) => a.id); if (!ids.length) return;
+  await admin.from("budget_lines").delete().in("account_id", ids); await admin.from("budget_months").delete().in("account_id", ids);
+  await admin.from("entries").update({ account_id: null }).in("account_id", ids);
+  await admin.from("accounts").delete().in("id", ids);
+};
+await dropMadeUp();
+{ const { error } = await admin.from("accounts").insert({ couple_id: cid, owner_id: zId, name: "uibud Card", kind: "card", sort: -1, tracked: false, label: "made up" }); if (error) throw error; }
 const { data: accts } = await admin.from("accounts").select("*").eq("couple_id", cid).eq("archived", false);
 const zFirst = accts.filter((a) => a.owner_id === zId).sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at)))[0];
 const hFirst = accts.filter((a) => a.owner_id === hId).sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at)))[0];
@@ -73,16 +84,26 @@ const spentOn = async (catId, acctId) => {
 };
 const frontName = (p) => p.locator(".bcard[aria-current]").getAttribute("aria-label").then((t) => t || "");
 
-// keep the couple's plans, to put back at the end, and start from nothing
-const { data: keptMonths } = await admin.from("budget_months").select("*").eq("couple_id", cid);
-const { data: keptLines } = await admin.from("budget_lines").select("*").eq("couple_id", cid);
-await admin.from("budget_months").delete().eq("couple_id", cid);
+// keep the couple's plans (Zain's real budget lives in the test couple since 6 Dec), to put back at the end, and start
+// from nothing. A copy goes on disk first, like ui-office's: if a run dies hard, the next run puts it back before
+// anything else. Every step is checked — a plan that didn't go back is an error, never a silent loss.
+const KEEP = `${OUT}/kept-budget.json`;
+const must = async (q, what) => { const { data, error } = await q; if (error) throw new Error(`${what}: ${error.message}`); return data; };
+async function putBack(k) {
+  await must(admin.from("budget_months").delete().eq("couple_id", cid), "clear plans"); // lines go with their month
+  if (k.months.length) await must(admin.from("budget_months").insert(k.months), "put back budget months");
+  if (k.lines.length) await must(admin.from("budget_lines").insert(k.lines), "put back budget lines");
+}
+if (existsSync(KEEP)) { console.log("  (putting back the plans an earlier run kept aside)"); await putBack(JSON.parse(readFileSync(KEEP, "utf8"))); unlinkSync(KEEP); }
+const keptMonths = await must(admin.from("budget_months").select("*").eq("couple_id", cid), "keep budget months");
+const keptLines = await must(admin.from("budget_lines").select("*").eq("couple_id", cid), "keep budget lines");
+writeFileSync(KEEP, JSON.stringify({ months: keptMonths, lines: keptLines }));
+await must(admin.from("budget_months").delete().eq("couple_id", cid), "start from no plans");
 const tagged = [];
 const restore = async () => {
-  await admin.from("budget_months").delete().eq("couple_id", cid);
-  if (keptMonths?.length) await admin.from("budget_months").insert(keptMonths);
-  if (keptLines?.length) await admin.from("budget_lines").insert(keptLines);
+  await putBack({ months: keptMonths, lines: keptLines }); unlinkSync(KEEP);
   for (const id of tagged) await admin.from("entries").update({ account_id: null }).eq("id", id);
+  await dropMadeUp();
   await admin.from("categories").update({ name: food.name }).eq("id", food.id);
   await admin.from("categories").delete().eq("couple_id", cid).eq("name", "Test jar");
 };
@@ -144,8 +165,10 @@ try {
   await admin.from("categories").update({ name: food.name }).eq("id", food.id); await z.waitForTimeout(1200);
 
   console.log("switching cards");
-  const other = accts.find((a) => a.id !== zFirst.id);
-  await z.locator(`.bcard:not([aria-current])`).filter({ hasText: other.kind === "cash" ? "cash" : other.name }).first().click({ force: true, position: { x: 40, y: 12 } });
+  // another of his cards (found by its exact label, not "the first one that says cash": there are two cashes)
+  const other = accts.find((a) => a.id !== zFirst.id && a.owner_id === zId && a.kind !== "cash") || accts.find((a) => a.id !== zFirst.id && a.owner_id === zId) || accts.find((a) => a.id !== zFirst.id);
+  const otherTitle = nameOn(other, other.owner_id === zId ? zProf.display_name : hProf.display_name);
+  await z.locator(`.bcard:not([aria-current])[aria-label^="${otherTitle}"]`).first().click({ force: true, position: { x: 40, y: 12 } });
   await z.waitForTimeout(1100);
   check((await frontName(z)).startsWith(nameOn(other, other.owner_id === zId ? zProf.display_name : hProf.display_name)), "the tapped card comes to the front: " + await frontName(z));
   check((await text(z, ".bud-sent")).includes("…"), "its own plan: nothing set yet — " + await text(z, ".bud-sent"));
@@ -233,6 +256,10 @@ try {
     await z.locator(".slip-ln", { hasText: food.name }).first().click(); await z.waitForSelector(".sheet.show .spx-plan", { timeout: 8000 });
     const plan = await text(z, ".sheet.show .spx-plan");
     check(plan.includes(monthName) && plan.includes("of Rs 20,000 planned"), "Spending adds every card's plan for Food: " + plan.slice(0, 120));
+    // …and "spent" is the whole month's Food, every card and every day (not only the 1st)
+    const { data: fm } = await admin.from("entries").select("amount,happened_at").eq("couple_id", cid).eq("kind", "expense").eq("category_id", food.id).gte("happened_at", new Date(Date.now() - 40 * 864e5).toISOString());
+    const foodMonth = (fm || []).filter((e) => dayOf(e.happened_at).startsWith(MONTH.slice(0, 7))).reduce((s2, e) => s2 + Number(e.amount), 0);
+    check(plan.includes(`${rs(foodMonth)} of Rs 20,000 planned`), `…and what was spent on Food this month, ${rs(foodMonth)}`);
     check(await z.locator(".sheet.show .spx-plan input").count() === 0 && await z.locator(".sheet.show .spx-plan a[href='/budget']").count() === 1, "nothing to type there — a link to Budget instead");
     await z.keyboard.press("Escape"); await z.waitForTimeout(300);
   } finally { if (mk?.id) await admin.from("entries").delete().eq("id", mk.id); }
