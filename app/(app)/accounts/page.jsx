@@ -355,7 +355,7 @@ function LineSheet({ line: l, acct, today, onClose, onEdit }) {
           {/* a line a statement added (refunds and corrections included) has no edit: the bank's number already holds
               it, so an edit could never change the balance — it goes when its statement is taken out (decision 7, 6 Dec) */}
           {mine && !(l.bank && !l.hand) && !(l.table === "account_moves" && (l.row.kind === "refund" || l.row.kind === "adjust")) && <button type="button" className="save-btn" onClick={() => onEdit(l)}>✎ edit</button>}
-          <button type="button" className="lp-done" onClick={onClose}>done</button>
+          <button type="button" className="ghost-btn lp-done" onClick={onClose}>done</button>
         </div>
       </>}
     </Sheet>
@@ -393,7 +393,7 @@ function AllSheet({ open, acct, today, lineOpts, onClose, onLine }) {
               ))}
             </div>
           </>}
-        <div className="lp-btns"><button type="button" className="lp-done" onClick={onClose}>done</button></div>
+        <div className="lp-btns"><button type="button" className="ghost-btn lp-done" onClick={onClose}>done</button></div>
       </>}
     </Sheet>
   );

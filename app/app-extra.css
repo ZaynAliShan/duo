@@ -1058,9 +1058,11 @@ button.st-it{cursor:pointer;}
 .lp-rail.done{background:var(--sage-deep,#2E7D57);}
 .lp-btns{display:flex;gap:10px;margin-top:18px;}
 /* the line pop-up borrows the ＋ sheet's look, which has no bottom padding (that sheet pins its Save bar to the bottom) — give its buttons room */
-.sheet.add-sheet.lp-sheet{padding-bottom:calc(22px + env(safe-area-inset-bottom, 0px));}
+/* these two have no pinned save bar, so the sheet keeps its own bottom room ("everything" sat on the edge — 8 Dec) */
+.sheet.add-sheet.lp-sheet,.sheet.add-sheet.wl-allsheet{padding-bottom:calc(22px + env(safe-area-inset-bottom, 0px));}
 .lp-btns > *{flex:1;margin:0;}
-.lp-done{border:none;border-radius:18px;background:var(--chip);color:var(--ink);font-weight:900;font-size:15px;min-height:48px;cursor:pointer;}
+/* "done" is the same dashed ghost button as every other sheet (Spending, Office, Cycle); here it only keeps its height beside ✎ edit */
+.lp-done{min-height:48px;}
 .lp-when{white-space:nowrap;}
 
 /* ───── Spending: the slip and the cards (Zain's pick, 6 Dec — mockups/spending/duo-spending-slipcards.html, option 2) ───── */
