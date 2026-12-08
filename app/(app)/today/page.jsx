@@ -20,6 +20,7 @@ import { walletNames, trackedOwners } from "@/lib/nav";
 import { hourIn, skyOf, GREETINGS, nextThing, inDays } from "@/lib/sky";
 import TodaySky from "@/components/TodaySky";
 import Roll from "@/components/Roll";
+import SyncChip from "@/components/SyncChip";
 
 const DAYS_BACK = 70;
 
@@ -62,7 +63,7 @@ export default function TodayPage() {
     ]);
     return { entries: must(entries), streakDays, checkins: must(checkins), streaks: must(streaks), answers: must(answers), questions: must(questions),
       goals: must(goals), marks: must(marks), notes: must(notes), cycles: must(cycles), pings: must(pings), office: must(office) };
-  }, [today, officeShown]);
+  }, [today, officeShown], "today");
 
   const [ciOpen, setCiOpen] = useState(false);
   const [usOpen, setUsOpen] = useState(false);     // both check-ins, large
@@ -149,7 +150,7 @@ export default function TodayPage() {
 
   const pName = partner?.display_name || "your person";
   const first = (n) => (n || "?").trim().split(" ")[0];
-  const greet = GREETINGS[tod], dateLine = format(fromKey(today), "EEEE, d MMMM");
+  const greet = GREETINGS[tod], dateLine = <>{format(fromKey(today), "EEEE, d MMMM")}<SyncChip where="sky" /></>;
 
   // the two of you, always in the same order on both phones; the bubble over each is today's check-in
   const bubbleOf = (p) => {
@@ -176,7 +177,7 @@ export default function TodayPage() {
       sign={nextDate ? { top: `${nextDate.emoji} ${nextDate.label}`, bottom: inDays(nextDate.n), label: `${nextDate.label}, ${inDays(nextDate.n)} — open the calendar`, onClick: () => router.push("/cal") }
         : { top: "what's next?", bottom: "＋ add a date", label: "add a date to look forward to", onClick: () => router.push("/cal/fin") }} />
   );
-  if (!view) return <div className="td">{sky}<div className="td-body"><LoadError error={error} onRetry={refresh} what="today" /></div></div>;
+  if (!view) return <div className="td">{sky}<div className="td-body"><LoadError error={error} onRetry={refresh} what="today" />{!error && <TodayWait />}</div></div>;
 
   // the one thing to do next, and the one coloured button that does it
   const due = wallet?.due[0]?.a.name || null;
@@ -340,6 +341,27 @@ function UsSheet({ open, onClose, view, pName, first, onMine }) {
   );
 }
 
+/** The first time Today opens on this device (nothing remembered yet): the sky is already there (it needs no data);
+ *  after 0.3 s the cards show their colours and headings, with soft shapes breathing where the words will go
+ *  (mockups/loading, option 2). A quicker load shows nothing in between. */
+function TodayWait() {
+  const [show, setShow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setShow(true), 300); return () => clearTimeout(t); }, []);
+  if (!show) return null;
+  const bl = (w, h, style) => <i className="bl" style={{ width: w, height: h, ...style }} />;
+  return (
+    <div aria-busy="true" aria-label="opening today">
+      <div className="td-act"><div className="t">{bl("62%", 15)}{bl("44%", 11, { marginTop: 7 })}</div>{bl(122, 44, { borderRadius: 14, flex: "0 0 auto" })}</div>
+      <div className="td-strip">
+        <div className="td-card m"><div className="td-lb"><span>💸 This week</span></div>{bl("46%", 30, { marginTop: 8 })}{bl("62%", 11, { marginTop: 10 })}
+          <div className="td-wk pw-bars">{[0, 1, 2, 3, 4, 5, 6].map((i) => <i key={i} className="bl" style={{ animationDelay: i * 0.12 + "s" }} />)}</div></div>
+        <div className="td-card q"><div className="td-lb"><span>❓ Question of the day</span></div>{bl("92%", 16, { marginTop: 12 })}{bl("70%", 16, { marginTop: 8 })}{bl(150, 34, { marginTop: "auto", borderRadius: 999 })}</div>
+        <div className="td-card d"><div className="td-lb"><span>💞 Coming up</span></div>{bl("80%", 14, { marginTop: 14 })}{bl("55%", 11, { marginTop: 8 })}{bl("90%", 11, { marginTop: "auto" })}</div>
+      </div>
+    </div>
+  );
+}
+
 /** 💼 The wallet, for Today's Money card: its name, its total, and — on the owner's Today — which cards are due a
  *  balance check. null while nobody keeps a balance; `ready` is false until the numbers are in (the chip keeps its place). */
 function useWallet(today) {
@@ -349,7 +371,7 @@ function useWallet(today) {
   const [d] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchMoney(supabase, couple, tracked, { tz, month: today.slice(0, 7), officeReady });
-  }, [key, today, moneyReady, officeReady]);
+  }, [key, today, moneyReady, officeReady], "today-wallet");
   if (!tracked.length || !moneyReady) return null;
   // the page's own name ("Wallet", "Zain's money"); on the partner's Today it says whose it is
   const ctx = { me, partner, accounts }, owners = trackedOwners(ctx);

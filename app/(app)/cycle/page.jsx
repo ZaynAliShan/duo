@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, subDays } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Sheet from "@/components/Sheet";
 import DateField from "@/components/DateField";
 import CycleWindow from "@/components/CycleWindow";
@@ -26,7 +27,7 @@ export default function CyclePage() {
   const today = todayKey(tz);
   const T = fromKey(today);
   const careSince = keyOf(subDays(T, 2));
-  const [d, refresh, error] = useLive(["cycles", "cycle_logs", "profiles", "cycle_care"], () => (couple ? fetchCycle(supabase, couple.id, { careSince }) : null), [careSince]);
+  const [d, refresh, error] = useLive(["cycles", "cycle_logs", "profiles", "cycle_care"], () => (couple ? fetchCycle(supabase, couple.id, { careSince }) : null), [careSince], "cycle");
   const own = useCycleOwner(d);
   const [logOpen, setLogOpen] = useState(false);
   const [firstArmed, setFirstArmed] = useState(false);
@@ -36,7 +37,7 @@ export default function CyclePage() {
   const info = m ? cycleInfo(T, m) : null;
   const v = m ? seasonView(T, m) : null;
 
-  if (!d || !own) return <><h2 className="pane-title">Cycle 🌸</h2><LoadError error={error} onRetry={refresh} what="the cycle" /></>;
+  if (!d || !own) return <><h2 className="pane-title">Cycle 🌸</h2><LoadError error={error} onRetry={refresh} what="the cycle" />{!error && <PageWait what="the cycle" />}</>;
   const owner = own.owner, first = (owner?.display_name || "her").split(" ")[0];
   const who = own.isMe ? "your" : `${first}'s`;
   const herWord = own.isMe ? "your" : "her";

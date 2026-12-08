@@ -45,7 +45,8 @@ export default function OfficeEditSheet({ row, rows = [], onClose }) {
         happened_at: v.day === today ? new Date().toISOString() : coupleNoonISO(v.day, tz) } }));
     } else {
       const patch = { item: v.item.trim().slice(0, 120), amount: n, note: v.note.trim(), spent_on: v.day };
-      if (accountsReady && (v.acct || null) !== (row.account_id || null)) patch.account_id = v.acct || null;
+      // a row a statement matched keeps its card: moved, it would drop out of every balance
+      if (accountsReady && !row.statement_id && (v.acct || null) !== (row.account_id || null)) patch.account_id = v.acct || null;
       ({ error } = await supabase.from("office_expenses").update(patch).eq("id", row.id));
     }
     setBusy(false);
@@ -64,7 +65,7 @@ export default function OfficeEditSheet({ row, rows = [], onClose }) {
       <h3 className="c-title">{toGeneral ? "Move to General 💸" : "Edit this office item ✏️"}
         {toGeneral && <small>it leaves Office and counts as household spending</small>}</h3>
       <ExpenseSentence key={toGeneral ? "g" : "o"} v={v} set={set} part={part} setPart={setPart} home={home} today={today}
-        office={!toGeneral} items={itemIndex(rows)} payChoices={payChoices} showPay={accountsReady && payChoices.length > 0} active={!!row} onEnter={save} />
+        office={!toGeneral} items={itemIndex(rows)} payChoices={payChoices} showPay={accountsReady && payChoices.length > 0} payLocked={row?.statement_id ? "the bank's statement matched this on its card, so it stays there 💛 (take the statement out to change it)" : null} active={!!row} onEnter={save} />
       <div className="sheet-foot">
         <button className="save-btn" disabled={!valid || busy} onClick={save}>{toGeneral ? (v.cat ? "Move to General 💛" : "pick what it was ↑") : "Save changes 💛"}</button>
         <div className="edit-quiet">

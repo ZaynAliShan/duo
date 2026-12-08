@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { alfalah, scb, faysal, detectBank, cleanName } from "../lib/statements/banks.js";
 import { rowsOf, cell, isHolder } from "../lib/statements/layout.js";
-import { buildReview, payloadOf, warningsFor, patternOf, settle, bankAmount, needsCard } from "../lib/statements/review.js";
+import { buildReview, payloadOf, warningsFor, patternOf, ruleKey, settle, bankAmount, needsCard } from "../lib/statements/review.js";
 
 /* Made-up statements in each bank's layout: names, numbers and accounts are invented for the tests. */
 const W = 4.6; // a letter's width, roughly
@@ -168,6 +168,23 @@ describe("the review", () => {
     expect(cafe.lines).toHaveLength(2);
     expect(cafe.start).toMatchObject({ t: "general", cat: "food", remembered: true });
     expect(cafe.amount).toBe(2420); // both payments, one with its fee
+  });
+  // the audit, 8 Dec: "transferred to Ali" answered General must not make "received from Ali" an expense
+  it("a remembered answer is only for the way of money it was given for", () => {
+    const one = (dir) => ({ ...st, lines: [{ ...st.lines[1], dir, payee: "Ali Khan" }] });
+    const start = (dir, rules) => buildReview(one(dir), { acct, rows: { entries: [], office: [], income: [], moves: [] }, myAccounts, rules }).items[0].start;
+    const out = { pattern: ruleKey(patternOf("Ali Khan"), "out"), answer: "general", category_id: "food" };
+    expect(start("out", [out])).toMatchObject({ t: "general", remembered: true });
+    expect(start("in", [out]).remembered).toBeUndefined();                       // not used for money in
+    expect(start("in", [{ pattern: ruleKey(patternOf("Ali Khan"), "in"), answer: "from" }])).toMatchObject({ t: "from", remembered: true });
+    // an answer saved before the split ("alikhan" for money in) still works, only for the way it fits
+    const old = { pattern: patternOf("Ali Khan"), answer: "income" };
+    expect(start("in", [old])).toMatchObject({ t: "income", remembered: true });
+    expect(start("out", [old]).remembered).toBeUndefined();
+    // and saving keeps money in apart
+    const rv1 = buildReview(one("in"), { acct, rows: { entries: [], office: [], income: [], moves: [] }, myAccounts });
+    const p = payloadOf(one("in"), rv1, { [rv1.items[0].key]: { t: "income" } }, { acct, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "other", accounts: myAccounts });
+    expect(p.rules[0].pattern).toBe("in:" + patternOf("Ali Khan"));
   });
   it("builds what gets saved", () => {
     const cafe = { ...st, lines: st.lines };

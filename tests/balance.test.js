@@ -116,10 +116,37 @@ describe("balances", () => {
       // without made_on (rows from elsewhere) nothing changes either
       expect(balanceOf(bank, { ...day, statements: [{ ...typed, made_on: undefined }] }).amount).toBe(5000 - 10);
     });
-    it("a statement read from a file, and the starting balance, are not \"as of now\"", () => {
+    it("a statement read from a file is not \"as of now\"; a starting balance with no moment known keeps the end of its day", () => {
       const read = { ...typed, entered: "read" };
       expect(startOf(bank, [read]).at).toBe(null);
-      expect(startOf({ ...bank, opening_on: "2026-01-20" }, []).at).toBeUndefined();
+      expect(startOf({ ...bank, opening_on: "2026-01-20" }, []).at).toBe(null);
+    });
+    // the audit, 8 Dec: a starting balance is as of the moment it was set (opening_set_at; before its migration, created_at)
+    describe("a starting balance given for the day it was set", () => {
+      const rows = (entries) => ({ tz: "Asia/Karachi", statements: [], income: [], moves: [], office: [], entries });
+      const e = (id, amount, day, created_at) => ({ id, account_id: "v", kind: "expense", amount, day, created_at });
+      const vault = { id: "v", opening_balance: 187954.83, opening_on: "2026-12-07", created_at: "2026-12-07T00:09:33Z", opening_set_at: "2026-12-07T00:09:33Z" };
+      it("what is logged that day after it comes off (the Vault's Bills, 7 Dec)", () => {
+        const b = balanceOf(vault, rows([e("bills", 4000, "2026-12-07", "2026-12-07T13:16:21Z"), e("food", 2298, "2026-12-04", "2026-12-08T10:27:47Z")]));
+        expect(b.start.at).toBe("2026-12-07T00:09:33Z");
+        expect(b.amount).toBe(183954.83);
+      });
+      it("an older card put in the wallet today: what is logged after that counts", () => {
+        const old = { ...vault, opening_on: "2026-12-08", created_at: "2026-11-01T05:00:00Z", opening_set_at: "2026-12-08T05:00:00Z", opening_balance: 100000 };
+        expect(balanceOf(old, rows([e("x", 2000, "2026-12-08", "2026-12-08T13:00:00Z")])).amount).toBe(98000);
+      });
+      it("what was logged before it is inside the number, not taken off twice", () => {
+        const fresh = { ...vault, opening_on: "2026-12-08", created_at: "2026-12-08T03:00:00Z", opening_set_at: "2026-12-08T06:00:00Z", opening_balance: 50000 };
+        expect(balanceOf(fresh, rows([e("y", 3000, "2026-12-08", "2026-12-08T04:00:00Z")])).amount).toBe(50000);
+      });
+      it("set on a later day than its own: the end of that day, as before", () => {
+        const late = { ...vault, opening_set_at: "2026-12-08T05:00:00Z" };
+        expect(balanceOf(late, rows([e("bills", 4000, "2026-12-07", "2026-12-07T13:16:21Z")])).amount).toBe(187954.83);
+      });
+      it("before the column exists, the card's creation stands in for it", () => {
+        const { opening_set_at, ...noCol } = vault;
+        expect(balanceOf(noCol, rows([e("bills", 4000, "2026-12-07", "2026-12-07T13:16:21Z")])).amount).toBe(183954.83);
+      });
     });
     it("a transfer from another card's statement, saved after the number, reaches this card too", () => {
       const other = { id: "so", account_id: "s", period_end: "2026-01-25", closing_balance: "1", entered: "read", created_at: "2026-01-26" };

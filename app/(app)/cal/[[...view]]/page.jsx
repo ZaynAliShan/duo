@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { addMonths, format, getDay, getDaysInMonth, startOfMonth } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import { fmt, dayKey, todayKey, fromKey, keyOf, ordinal } from "@/lib/format";
 import { copy } from "@/lib/copy";
 import { buildModel, cycleInfo, seasonView, calendarDay, cyclePaused, PHASES } from "@/lib/cycle";
@@ -39,9 +40,9 @@ export default function CalendarsPage() {
     ]);
     return { entries: e.map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: c.map((x) => ({ ...x, k: dayKey(x.created_at, tz) })),
       goals: must(g), marks: must(m), notes: must(n), ...cyc };
-  });
+  }, [], "calendars");
   useEffect(() => { window.scrollTo({ top: 0 }); }, [v]);
-  if (!d) return <><h2 className="pane-title">Our calendars 📅</h2><LoadError error={error} onRetry={refresh} what="the calendars" /></>;
+  if (!d) return <><h2 className="pane-title">Our calendars 📅</h2><LoadError error={error} onRetry={refresh} what="the calendars" />{!error && <PageWait what="the calendars" />}</>;
   if (v === "fin") return <Financial d={d} today={today} back={() => router.push("/cal")} />;
   if (v === "cycle") return <CycleCal d={d} today={today} back={() => router.push("/cal")} />;
   return <Hub d={d} today={today} go={(x) => router.push("/cal/" + x)} />;

@@ -48,10 +48,11 @@ export default function AddSheet({ open, onClose, onSaved, mode0 = "general" }) 
   useEffect(() => {
     if (!open) return;
     reset(); // a fresh sheet every time — a stale draft with a silently-reset day writes wrong entries
-    // "paid with" starts on whatever your latest expense used — the same on every device you own
+    // "paid with" starts on whatever your latest expense used — the same on every device you own. Only one you logged
+    // yourself: rows a bank statement just added would turn the next cash tea into a card payment (the audit, 8 Dec)
     if (!accountsReady || !me?.id) return;
     let alive = true;
-    supabase.from("entries").select("account_id").eq("user_id", me.id).eq("kind", "expense").order("created_at", { ascending: false }).limit(1)
+    supabase.from("entries").select("account_id").eq("user_id", me.id).eq("kind", "expense").eq("source", "manual").order("created_at", { ascending: false }).limit(1)
       .then(({ data, error }) => {
         if (!alive || error || !data?.length) return;
         lastPaidWith = data[0].account_id || null;
@@ -59,12 +60,13 @@ export default function AddSheet({ open, onClose, onSaved, mode0 = "general" }) 
       });
     // office: every item you have logged (for type to find), and the card your latest office item used
     if (officeOn) {
-      supabase.from("office_expenses").select("item,spent_on,created_at,account_id").eq("user_id", me.id).order("created_at", { ascending: false }).limit(2000)
+      supabase.from("office_expenses").select("item,spent_on,created_at,account_id,source").eq("user_id", me.id).order("created_at", { ascending: false }).limit(2000)
         .then(({ data, error }) => {
           if (!alive || error) return;
           setItems(itemIndex(data || []));
-          if (data?.length) {
-            lastOfficePaidWith = data[0].account_id || null;
+          const own = (data || []).find((r) => r.source !== "statement"); // as above: not a row a statement added
+          if (own) {
+            lastOfficePaidWith = own.account_id || null;
             if (!touched.current && modeRef.current === "office") setV((x) => ({ ...x, acct: mine(lastOfficePaidWith) }));
           }
         });

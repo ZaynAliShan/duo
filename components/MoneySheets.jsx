@@ -115,7 +115,7 @@ export function IncomeSheet({ open, onClose, row, today, intoChoices, startInto 
   async function save() {
     if (missing) { setPart(missing); return; }
     setBusy(true);
-    const rec = { amount: n, source_label: v.src, account_id: v.to, received_on: v.day, note: v.note.trim().slice(0, 120) };
+    const rec = { amount: n, source_label: v.src, account_id: toLocked ? row.account_id : v.to, received_on: v.day, note: v.note.trim().slice(0, 120) };
     const { error } = row ? await supabase.from("income").update(rec).eq("id", row.id)
       : await supabase.from("income").insert({ ...rec, couple_id: couple.id, user_id: me.id });
     setBusy(false);
@@ -129,7 +129,9 @@ export function IncomeSheet({ open, onClose, row, today, intoChoices, startInto 
     if (error) toast("couldn't remove it — " + error.message); else { toast("income removed"); onClose(); }
   }
   useTyping(open && part !== "note", v.amt, (amt) => set({ amt }), save);
-  const hint = { amt: "how much came in?", src: "what was it?", to: "into which account?", day: "when did it come in?", note: "a little note (optional)" }[part] || "tap an underlined word to change it";
+  // a row a statement matched keeps its account: moved, it would drop out of every balance (the audit, 8 Dec)
+  const toLocked = !!row?.statement_id;
+  const hint = { amt: "how much came in?", src: "what was it?", to: toLocked ? "the bank's statement matched this on its account, so it stays there 💛 (take the statement out to change it)" : "into which account?", day: "when did it come in?", note: "a little note (optional)" }[part] || "tap an underlined word to change it";
   return (
     <Sheet open={open} onClose={onClose} className="add-sheet money-sheet">
       <div className="ms-title">{row ? "edit income" : "＋ income"}</div>
@@ -145,7 +147,7 @@ export function IncomeSheet({ open, onClose, row, today, intoChoices, startInto 
         <div className="say-area">
           {part === "amt" && <Keys amt={v.amt} setAmt={(amt) => set({ amt })} />}
           {part === "src" && <div className="pick-row" role="group" aria-label="what was it?">{SOURCES.map(([e, s]) => <button key={s} type="button" className={"pick" + (v.src === s ? " on" : "")} aria-pressed={v.src === s} onClick={() => choose({ src: s })}>{e} {s}</button>)}</div>}
-          {part === "to" && <div className="pick-row" role="group" aria-label="into which account?">{intoChoices.map((a) => <button key={a.id} type="button" className={"pick" + (v.to === a.id ? " on" : "")} aria-pressed={v.to === a.id} onClick={() => choose({ to: a.id })}>{acctEmoji(a)} {a.name}</button>)}</div>}
+          {part === "to" && !toLocked && <div className="pick-row" role="group" aria-label="into which account?">{intoChoices.map((a) => <button key={a.id} type="button" className={"pick" + (v.to === a.id ? " on" : "")} aria-pressed={v.to === a.id} onClick={() => choose({ to: a.id })}>{acctEmoji(a)} {a.name}</button>)}</div>}
           {part === "day" && <DayPick day={v.day} today={today} onPick={(k) => choose({ day: k })} />}
           {part === "note" && <NoteBox value={v.note} onChange={(note) => set({ note })} onDone={() => setPart(home === "amt" ? "amt" : "")} />}
         </div>

@@ -27,7 +27,9 @@ const RESTING = "tap an underlined word to change it"; // an edit opens with not
  *  v = { amt:'450', cat:<category id>|null, acct:<account id>|null, day:'YYYY-MM-DD', note:'', item:'' }
  *  office: the second word is the item ("Rs 450 for Printer paper, …"), typed with suggestions from `items`
  *  (itemIndex of your office rows); amounts keep paisa. */
-export default function ExpenseSentence({ v, set, part, setPart, home = "amt", today, payChoices, showPay, active, onEnter, office = false, items = [] }) {
+/** `payLocked` (a sentence): the card can't change here — a bank statement matched this row on its card, so the
+ *  "paid with" word only says why (the audit, 8 Dec: a matched row moved to another card left every balance). */
+export default function ExpenseSentence({ v, set, part, setPart, home = "amt", today, payChoices, showPay, payLocked = null, active, onEnter, office = false, items = [] }) {
   const { categories } = useDuo();
   const [adding, setAdding] = useState(false);
   const [calMonth, setCalMonth] = useState(null);
@@ -118,7 +120,8 @@ export default function ExpenseSentence({ v, set, part, setPart, home = "amt", t
           </div>
         )}
 
-        {part === "pay" && (
+        {part === "pay" && payLocked && <p className="say-hint">{payLocked}</p>}
+        {part === "pay" && !payLocked && (
           <>
             {/* General needs "paid with": tapping the chosen one keeps it (Zain, 6 Dec). Office may be untagged: tapping it again clears it */}
             <div className="pick-row" role="group" aria-label="paid with">

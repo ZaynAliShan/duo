@@ -8,6 +8,7 @@ import AddSheet from "./AddSheet";
 import Confetti from "./Confetti";
 import Photo from "./Photo";
 import NuxTour from "./NuxTour";
+import SyncChip from "./SyncChip";
 import Sheet from "./Sheet";
 import { GROUPS, pagesFor, tabSlots, movedToMore, listOf } from "@/lib/nav";
 import { flush, queued } from "@/lib/offline-queue";
@@ -154,6 +155,8 @@ export default function AppShell({ children }) {
           </div>
         </header>
         <main id="main">
+          {/* "catching up" / "offline · last saved …", level with the page title (Today shows it in the sky instead) */}
+          {pathname !== "/today" && <SyncChip />}
           <section className="pane active">{children}</section>
         </main>
       </div>

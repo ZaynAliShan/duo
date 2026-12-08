@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfMonth } from "date-fns";
 import Link from "next/link";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import MiniCal from "@/components/MiniCal";
 import Sheet from "@/components/Sheet";
 import Roll from "@/components/Roll";
@@ -39,12 +40,12 @@ export default function SpendingPage() {
       contribs: contribs.map((x) => ({ ...x, k: dayKey(x.created_at, tz), happened_at: x.created_at })),
       goals: must(goals),
     };
-  }, [tz]);
+  }, [tz], "spending");
 
   return (
     <div className="spx">
       <h2 className="spx-title">Spending 💸</h2>
-      {!d ? (error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <div className="scrap-empty" aria-live="polite">gathering the numbers… 💛</div>)
+      {!d ? (error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <PageWait what="Spending" />)
         : <><LoadError error={error} onRetry={refresh} what="the latest" /><Picture d={d} today={today} refresh={refresh} /><SoftCaps entries={d.entries} today={today} /></>}
     </div>
   );
@@ -221,7 +222,7 @@ function Slip({ view, p, today, spend, who, pair, colorOf, open, onOpen, delta, 
           {view.cats.length ? view.cats.map((c) => (
             <button type="button" key={c.id} className={"slip-ln" + (open === c.id ? " on" : "")} onClick={() => onOpen(c.id)}
               aria-label={`${c.name}: ${fmt(c.amt)} — see its entries`}>
-              <span className="t"><span className="nm">{c.e} {c.name}</span><span className="ld" /><span className="am">{n0(c.amt)}</span></span>
+              <span className="t"><span className="nm">{c.e} {c.name}</span><span className="slip-ld" /><span className="am">{n0(c.amt)}</span></span>
               <span className="mb"><i style={{ width: (c.amt / mx) * 100 + "%", background: c.c }} /></span>
             </button>
           )) : <div className="slip-none">{spend ? "nothing spent 🌿" : "nothing saved yet 🫙"}</div>}
@@ -402,7 +403,7 @@ function PlanLine({ catId, name, p, today, entries, goals }) {
       fetchAll(() => supabase.from("budget_lines").select("*").eq("couple_id", couple.id).order("month").order("id")),
     ]);
     return { months, lines };
-  }, [budgetReady]);
+  }, [budgetReady], "spending-budget");
   if (!budgetReady) return null;
   if (error && !b) return <div className="spx-plan">couldn't load the plans just now — <Link href="/budget">see Budget ›</Link></div>;
   if (!b) return null;

@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { format, subMonths } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Photo from "@/components/Photo";
 import Sheet from "@/components/Sheet";
 import CountUp from "@/components/CountUp";
@@ -30,7 +31,7 @@ const rs = (n) => fmt(n);
 export default function UsPage() {
   const { supabase, couple, me, partner, tz, categories } = useDuo();
   const today = todayKey(tz);
-  const [d, refresh, error] = useLive(["entries", "goal_contributions", "goals", "categories", "couples", "profiles"], async () => {
+  const [d, refresh, error, { live }] = useLive(["entries", "goal_contributions", "goals", "categories", "couples", "profiles"], async () => {
     if (!couple) return null;
     const [e, c, g, r, cy] = await Promise.all([
       // paged: one request stops at 1,000 rows, and these are read oldest first, so the newest would be lost
@@ -42,7 +43,7 @@ export default function UsPage() {
     ]);
     return { entries: e.map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })), contribs: c.map((x) => ({ ...x, k: dayKey(x.created_at, tz) })),
       goals: must(g), recaps: must(r), cycleUsers: cy.error ? null : [...new Set((cy.data || []).map((x) => x.user_id))] }; // null: couldn't tell
-  });
+  }, [], "us");
   // one sheet, its content kept while it slides away
   const [sheet, setSheet] = useState({ kind: null, open: false });
   const open = (kind) => setSheet({ kind, open: true });
@@ -60,7 +61,7 @@ export default function UsPage() {
     return () => removeEventListener("hashchange", go);
   }, [ready]);
 
-  if (!d) return <><h2 className="pane-title">Us 💛</h2><LoadError error={error} onRetry={refresh} what="this page" /></>;
+  if (!d) return <><h2 className="pane-title">Us 💛</h2><LoadError error={error} onRetry={refresh} what="this page" />{!error && <PageWait what="Us" />}</>;
   // her cycle row: only for whoever's cycle it is (or when nobody has one yet)
   const showCycle = !!d.cycleUsers && (d.cycleUsers.includes(me.id) || !d.cycleUsers.length);
   return (
@@ -71,7 +72,7 @@ export default function UsPage() {
       <div className="us-cols">
         <div className="us-col">
           <Keepsakes d={d} today={today} />
-          <Recap d={d} today={today} />
+          <Recap d={d} today={today} live={live} />
         </div>
         <div className="us-col" id="settings">
           <h3 className="us-h">Settings</h3>
@@ -208,7 +209,7 @@ function Keepsakes({ d, today }) {
 }
 
 /* ③ last month — the recap, cached in `recaps`, regenerated if an entry in that month was edited later */
-function Recap({ d, today }) {
+function Recap({ d, today, live }) {
   const { supabase, couple, categories, me, partner } = useDuo();
   const lastM = format(subMonths(fromKey(today.slice(0, 7) + "-01"), 1), "yyyy-MM");
   const prevM = format(subMonths(fromKey(lastM + "-01"), 1), "yyyy-MM");
@@ -220,6 +221,8 @@ function Recap({ d, today }) {
   }, [d, lastM, categories]);
   const wrote = useRef(0);
   useEffect(() => {
+    // a copy this device remembered may be days old: only the server's answer decides whether the letter is rewritten
+    if (!live) return;
     // cache so the letter is stable; regenerate when an entry from that month was edited after the last generation.
     // `recaps` has no realtime feed, so remember our own write — otherwise every event re-upserts against stale data.
     const cached = d.recaps.find((r) => r.month === lastM + "-01");
@@ -229,7 +232,7 @@ function Recap({ d, today }) {
       wrote.current = Date.now();
       supabase.from("recaps").upsert({ couple_id: couple.id, month: lastM + "-01", payload: recap, generated_at: new Date(wrote.current).toISOString() }).then(() => {});
     }
-  }, [recap]);
+  }, [recap, live]);
 
   const [isOpen, setOpen] = useState(false);
   const letter = useRef(); const [h, setH] = useState(200);

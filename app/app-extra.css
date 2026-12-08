@@ -1109,7 +1109,7 @@ body:has(.spx){background-color:var(--table);background-image:radial-gradient(rg
 .slip-ln:hover,.slip-ln.on{background:rgba(255,217,122,.32);}
 .slip-ln .t{display:flex;align-items:baseline;gap:4px;}
 .slip-ln .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%;}
-.slip-ln .ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
+.slip-ln .slip-ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
 .slip-ln .am{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;}
 .slip-ln .mb{display:block;height:4px;margin-left:24px;border-radius:2px;background:rgba(62,46,34,.08);overflow:hidden;}
 .slip-ln .mb i{display:block;height:100%;border-radius:2px;transform-origin:left;animation:slipGrow 1s cubic-bezier(.22,1,.36,1) 1.1s both;}
@@ -1197,7 +1197,7 @@ body:has(.spx){background-color:var(--table);background-image:radial-gradient(rg
 /* a busy month: "＋ 22 more · 31,400" unrolls the rest of the slip */
 .slip-more{display:flex;align-items:baseline;gap:4px;width:100%;border:none;background:none;padding:8px 0 2px;margin-top:4px;font:inherit;color:inherit;cursor:pointer;opacity:.75;}
 .slip-more:hover{opacity:1;}
-.slip-more .ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
+.slip-more .slip-ld{flex:1;border-bottom:1.5px dotted rgba(62,46,34,.35);transform:translateY(-3px);min-width:10px;}
 .slip-more .am{font-weight:800;font-variant-numeric:tabular-nums;}
 
 /* ════════════ Our feed — A1 · classic golden hour, with a little sky (Zain's pick, mockups/feed/duo-feed-golden-sky.html) ════════════
@@ -1841,3 +1841,40 @@ body:has(.fd[data-sky="night"]){--fd-st:#B9AEDB;--fd-sky:radial-gradient(circle 
 .crop-zoom input{flex:1;accent-color:#E8846C;}
 .crop-btns{display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap;}
 .crop-btns .save-btn{width:auto;padding-left:22px;padding-right:22px;}
+
+/* ============ loading — "last time, then fresh" (mockups/loading/duo-loading-options.html, option 3) ============ */
+/* the chip: usually nothing; "✦ catching up" after a second on a remembered copy; "offline · last saved …" until fresh */
+#main{position:relative;}
+.sync-chip{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:800;line-height:1.25;color:var(--ink-soft);background:var(--chip);white-space:nowrap;animation:syncIn .3s ease-out both;}
+.sync-chip i{font-style:normal;animation:syncTw 1.2s ease-in-out infinite;}
+.sync-chip b{font-weight:900;color:var(--ink);}
+.sync-chip small{font-size:inherit;font-weight:700;}
+.sync-chip.off{background:color-mix(in srgb,var(--butter) 45%,var(--card));}
+.sync-chip.in-pane{position:absolute;top:23px;right:18px;z-index:6;box-shadow:var(--shadow);}
+/* beside a long title on a phone the offline chip takes two short lines instead of one long one */
+.sync-chip.in-pane.off{flex-direction:column;align-items:flex-end;gap:0;border-radius:12px;padding:5px 10px;}
+.sync-chip.in-pane.off small{font-size:10.5px;}
+.sync-chip.in-pane.off .sep{display:none;}
+.sync-chip.in-sky{margin-left:8px;vertical-align:1px;background:rgba(255,255,255,.2);color:inherit;}
+.sync-chip.in-sky b{color:inherit;}
+@media (min-width:900px){
+  .sync-chip.in-pane{top:52px;right:46px;}
+  .sync-chip.in-pane.off{flex-direction:row;align-items:center;gap:5px;border-radius:999px;}
+  .sync-chip.in-pane.off small{font-size:inherit;}
+  .sync-chip.in-pane.off .sep{display:inline;}
+}
+@keyframes syncIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@keyframes syncTw{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* the first visit (nothing remembered): soft shapes breathe where the page will be — never grey, never a spinner */
+.bl{display:block;border-radius:8px;background:color-mix(in srgb,var(--ink) 10%,transparent);animation:pwSoft 1.8s ease-in-out infinite;}
+@keyframes pwSoft{0%,100%{opacity:.5}50%{opacity:1}}
+.pw{display:flex;flex-direction:column;gap:14px;margin-top:14px;animation:syncIn .35s ease-out both;}
+.pw-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:var(--shadow);}
+.pw-card:nth-child(2) .bl{animation-delay:.15s;}
+.pw-card:nth-child(3) .bl{animation-delay:.3s;}
+@media (min-width:900px){.pw{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));}}
+.td-act .t .bl + .bl{max-width:100%;}
+.td-wk.pw-bars{gap:8px;}
+.td-wk.pw-bars .bl{flex:1;height:9%;min-height:6px;max-width:24px;border-radius:6px 6px 2px 2px;}
+@media (prefers-reduced-motion: reduce){.bl,.sync-chip,.sync-chip i,.pw{animation:none !important;}}

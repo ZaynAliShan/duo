@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Sheet from "@/components/Sheet";
 import DateField from "@/components/DateField";
 import Editable from "@/components/Editable";
@@ -20,7 +21,7 @@ export default function NotesPage() {
       supabase.from("goals").select("id,name,emoji").eq("couple_id", couple.id),
     ]);
     return { notes: must(n), items: must(li), facts: must(f), goals: must(g) };
-  });
+  }, [], "notes");
   const [view, setView] = useState("board");
   const [filter, setFilter] = useState("all");
   const [pinBox, setPinBox] = useState(null); // 'note' | 'list'
@@ -52,7 +53,7 @@ export default function NotesPage() {
     setTimeout(async () => { const { error } = await supabase.from("notes").delete().eq("id", n.id); if (error) { toast(error.message); setGone((g) => ({ ...g, [n.id]: false })); } }, 400);
   }
 
-  if (!d) return <><h2 className="pane-title">The corkboard 📌</h2><LoadError error={error} onRetry={refresh} what="the corkboard" /></>;
+  if (!d) return <><h2 className="pane-title">The corkboard 📌</h2><LoadError error={error} onRetry={refresh} what="the corkboard" />{!error && <PageWait what="the corkboard" />}</>;
   const notes = d.notes.filter((n) => filter === "all" || n.user_id === filter).sort((a, b) => (b.pinned_top ? 1 : 0) - (a.pinned_top ? 1 : 0));
 
   if (view === "fmn") return <Fmn facts={facts} back={() => setView("board")} />;

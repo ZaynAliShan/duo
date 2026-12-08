@@ -1,12 +1,16 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { swatchFor } from "@/lib/palette";
 import { initials } from "@/lib/format";
+import { cacheKey, peek, remember, forget, warm, whenWarm } from "@/lib/page-cache";
 
 const Ctx = createContext(null);
 export const useDuo = () => useContext(Ctx);
+// which pages are showing a remembered copy right now (its own context: the chip changing doesn't re-render the app)
+const SyncCtx = createContext({});
+export const useSync = () => useContext(SyncCtx);
 
 const LIVE_TABLES = ["profiles", "couples", "entries", "hearts", "pings", "checkins", "answers", "goals", "goal_contributions",
   "bucket_items", "notes", "list_items", "facts", "calendar_marks", "cycles", "cycle_logs", "categories", "accounts", "office_expenses", "office_imports", "statements", "income", "account_moves", "budget_months", "budget_lines", "office_regulars", "cycle_care"];
@@ -48,11 +52,15 @@ export function DuoProvider({ userId, children }) {
   const partnerName = useRef("your person");
   const loadSeq = useRef(0);
   const themeFromProfile = useRef(false);
+  const bootKey = cacheKey(userId, "boot");
+  const bootPending = useRef(true); // no answer from the server yet: a remembered start may paint
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     const { data: mine, error } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
     if (seq !== loadSeq.current) return; // a newer load superseded this one
+    bootPending.current = false;
+    // offline with a remembered start: the app keeps showing it (and the pages say "offline · last saved …")
     if (error) { setLoadError(error.message); setLoading(false); return; }
     setLoadError(null);
     setMe(mine || null);
@@ -92,13 +100,34 @@ export function DuoProvider({ userId, children }) {
       if (!careErr) setCareReady(true);
       if (!cycErr) { cycleMineRef.current = !!myCycle?.length; setCycleMine(cycleMineRef.current); }
       if (!cyc2Err) { cycleTheirsRef.current = !!theirCycle?.length; setCycleTheirs(cycleTheirsRef.current); }
+      // a complete answer is remembered, so the next start skips "opening Duo…"
+      if (c && !cErr && !memErr && !catErr && !accErr && !cycErr && !cyc2Err) {
+        remember(bootKey, { me: mine, partner: (members || []).find((m) => m.id !== userId) || null, couple: c, categories: cats || [], accounts: accs || [],
+          ready: { budget: !budgetErr, regulars: !regErr, care: !careErr }, cycleMine: !!myCycle?.length, cycleTheirs: !!theirCycle?.length });
+      }
     } else {
+      forget(bootKey); // no couple now: a remembered start would paint the old one
       setCouple(null); setPartner(null); setCategories([]); setAccounts([]); setAccountsReady(false); setBudgetReady(false); setRegularsReady(false); setCareReady(false); setCycleMine(false); setCycleTheirs(false); cycleMineRef.current = cycleTheirsRef.current = false;
     }
     setLoading(false);
   }, [userId]);
 
   useEffect(() => { load(); }, [load]);
+  // a remembered start: paint it while the server is still answering (the server's answer replaces it)
+  useEffect(() => {
+    let alive = true;
+    warm(userId).then(() => {
+      const hit = peek(bootKey);
+      if (!alive || !bootPending.current || !hit) return;
+      const b = hit.data;
+      setMe(b.me); setPartner(b.partner); setCouple(b.couple); setCategories(b.categories); setAccounts(b.accounts); setAccountsReady(true);
+      setBudgetReady(b.ready.budget); setRegularsReady(b.ready.regulars); setCareReady(b.ready.care);
+      cycleMineRef.current = b.cycleMine; setCycleMine(b.cycleMine); cycleTheirsRef.current = b.cycleTheirs; setCycleTheirs(b.cycleTheirs);
+      partnerName.current = b.partner?.display_name || "your person";
+      setLoading(false);
+    });
+    return () => { alive = false; };
+  }, [userId]);
 
   // theme: light is home base, dark is a choice. The device remembers it; the profile carries it to the next device.
   useEffect(() => {
@@ -185,7 +214,8 @@ export function DuoProvider({ userId, children }) {
     // waking the tab after sleep also refetches (the socket may have dropped without telling us)
     const onWake = () => { if (document.visibilityState === "visible") { load(); listeners.current.forEach((fn) => { try { fn({ table: "*", type: "RESYNC" }); } catch {} }); } };
     document.addEventListener("visibilitychange", onWake);
-    return () => { document.removeEventListener("visibilitychange", onWake); supabase.removeChannel(ch); };
+    addEventListener("online", onWake); // the signal is back: "offline · last saved …" turns into the live numbers
+    return () => { document.removeEventListener("visibilitychange", onWake); removeEventListener("online", onWake); supabase.removeChannel(ch); };
   }, [couple?.id, userId, load, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, careReady]);
 
   // solo mode (or a profile row that hasn't landed yet): nothing to subscribe to — poll, but only while
@@ -200,6 +230,14 @@ export function DuoProvider({ userId, children }) {
   }, [loading, me?.couple_id, partner, load]);
 
   const subscribe = useCallback((fn) => { listeners.current.add(fn); return () => listeners.current.delete(fn); }, []);
+  // every useLive showing a remembered copy (or one that couldn't refresh) says so here; the chip reads it
+  const [sync, setSync] = useState({});
+  const syncReport = useCallback((id, st) => setSync((cur) => {
+    if (!st) { if (!(id in cur)) return cur; const n = { ...cur }; delete n[id]; return n; }
+    const was = cur[id];
+    if (was && was.stale === st.stale && was.error === st.error && was.at === st.at) return cur;
+    return { ...cur, [id]: st };
+  }), []);
 
   function toast(msg) {
     const id = Math.random();
@@ -222,7 +260,7 @@ export function DuoProvider({ userId, children }) {
     .sort((a, b) => (a.kind === "cash") - (b.kind === "cash") || a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))), [accounts, userId]);
 
   const value = useMemo(() => ({
-    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, cycleMine, cycleTheirs, loading, loadError, reload: load, subscribe, toast, theme, flipTheme,
+    supabase, me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, cycleMine, cycleTheirs, loading, loadError, reload: load, subscribe, syncReport, toast, theme, flipTheme,
     accountOf: (id) => (id ? accounts.find((a) => a.id === id) || null : null),
     tz: couple?.timezone || "Asia/Karachi",
     who: (uid) => (uid === userId ? "you" : "him"),
@@ -233,26 +271,40 @@ export function DuoProvider({ userId, children }) {
   }), [me, partner, couple, categories, accounts, myAccounts, accountsReady, officeReady, moneyReady, budgetReady, regularsReady, cycleMine, cycleTheirs, loading, loadError, theme, userId]);
 
   return (
-    <Ctx.Provider value={value}>
+    <Ctx.Provider value={value}><SyncCtx.Provider value={sync}>
       {children}
       {/* one live region that is always there: a region that arrives already filled is often not read out */}
       <div role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={"toast" + (t.bye ? " bye" : "")}>{t.msg}</div>)}</div>
-    </Ctx.Provider>
+    </SyncCtx.Provider></Ctx.Provider>
   );
 }
 
 /** Re-run `fetcher` on mount and whenever any of `tables` changes (Realtime).
- *  Returns [data, refresh, error]. A failed fetch keeps the last good data and surfaces `error`
- *  instead of silently rendering zeros. */
-export function useLive(tables, fetcher, deps = []) {
-  const { subscribe, couple } = useDuo();
-  const [data, setData] = useState(null);
+ *  Returns [data, refresh, error, { live, at }]. A failed fetch keeps the last good data and surfaces `error`
+ *  instead of silently rendering zeros.
+ *  `cacheName` (one per call site) turns on "last time, then fresh" (lib/page-cache.js): with nothing on screen yet,
+ *  the copy this device remembered for the same name + deps paints at once, and the live answer replaces it. `live` is
+ *  false while a remembered copy is showing — anything that writes or reacts to news must wait for it. */
+export function useLive(tables, fetcher, deps = [], cacheName = null) {
+  const { subscribe, couple, me, syncReport } = useDuo();
+  const key = cacheName && me?.id && couple?.id ? cacheKey(me.id, cacheName, [couple.id, ...deps]) : null;
+  const [s, setS] = useState(() => { const hit = peek(key); return { data: hit ? hit.data : null, live: false, at: hit ? hit.at : null }; });
   const [error, setError] = useState(null);
   const [tick, setTick] = useState(0);
   const timer = useRef(null);
+  const id = useId();
+  // nothing on screen yet and this is remembered (at a cold start the device's copy may land a moment after us): paint it
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const paint = () => { const hit = peek(key); if (alive && hit) setS((cur) => (cur.data == null ? { data: hit.data, live: false, at: hit.at } : cur)); };
+    paint(); whenWarm().then(paint);
+    return () => { alive = false; };
+  }, [key]);
   useEffect(() => {
     let alive = true;
-    Promise.resolve().then(fetcher).then((d) => { if (alive) { setData(d); setError(null); } })
+    const k = key;
+    Promise.resolve().then(fetcher).then((d) => { if (alive) { setS({ data: d, live: true, at: Date.now() }); setError(null); remember(k, d); } })
       .catch((e) => { console.error(e); if (alive) setError(e?.message || String(e)); });
     return () => { alive = false; };
   }, [tick, couple?.id, ...deps]);
@@ -261,8 +313,12 @@ export function useLive(tables, fetcher, deps = []) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setTick((t) => t + 1), 120);
   }), [subscribe, tables.join(",")]);
+  // tell the chip: a remembered copy on screen ("catching up"), or numbers that couldn't be refreshed ("offline")
+  const has = s.data != null, stale = has && !s.live, failed = has && !!error;
+  useEffect(() => { if (cacheName) syncReport(id, stale || failed ? { stale, error: failed, at: s.at } : null); }, [stale, failed, s.at]);
+  useEffect(() => () => syncReport(id, null), []);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
-  return [data, refresh, error];
+  return [s.data, refresh, error, s];
 }
 
 /** The quiet "couldn't load" card every page shows instead of pretending the data is empty. */

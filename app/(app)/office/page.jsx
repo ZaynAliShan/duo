@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { addMonths, format } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import OfficeEditSheet from "@/components/OfficeEditSheet";
 import DateField from "@/components/DateField";
 import { Marked } from "@/components/ExpenseSentence";
@@ -33,12 +34,12 @@ export default function OfficePage() {
       supabase.from("office_imports").select("*").eq("couple_id", couple.id).order("created_at", { ascending: false }),
     ]);
     return { rows, imports: must(imports) };
-  });
+  }, [], "office");
 
   const loggers = [me, partner].filter((p) => p?.office_on);
   if (!officeReady) return <><h2 className="pane-title">Office 🏢</h2><div className="scrap-empty">Office isn't ready on this server yet 💛</div></>;
   if (!d) return (<><h2 className="pane-title">Office 🏢</h2>
-    {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <div className="scrap-empty" aria-live="polite">gathering the numbers… 💛</div>}</>);
+    {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <PageWait what="Office" />}</>);
   if (!loggers.length && !d.rows.length) return (
     <><h2 className="pane-title">Office 🏢</h2>
       <div className="sp-card of-off"><p className="say">Office is switched off <span aria-hidden="true">🏢</span></p>
@@ -61,7 +62,7 @@ function Ledger({ d, today, loggers, error, refresh }) {
     const { data, error: e } = await supabase.from("office_regulars").select("name_key,regular,set_by").eq("couple_id", couple.id);
     if (e) throw e;
     return { reg: new Map(data.map((r) => [r.name_key, r.regular])), by: new Map(data.map((r) => [r.name_key, r.set_by])) };
-  }, [regularsReady]);
+  }, [regularsReady], "office-regulars");
   const overrides = ov?.reg || NO_OVERRIDES;
 
   // arriving from an import (or a link) with ?d=YYYY-MM-DD: that month, with that day open
@@ -207,13 +208,13 @@ function OfficeSlip({ view, month, today, loggers, isNow, prevName, onOpen, open
           {view.lines.length ? shown.map((l) => (
             <button type="button" key={l.key} className={"slip-ln" + (open === l.key ? " on" : "")} onClick={() => onOpen(l.key)}
               aria-label={`${l.misc ? `Misc. × ${l.rows.length}` : l.name}${l.reg ? ", a regular bill" : ""}: ${fmt(l.amt)} — see it`}>
-              <span className="t"><span className="nm">{l.misc ? `Misc. × ${l.rows.length}` : l.name}{l.reg && <span className="ofx-rg" aria-hidden="true"> ↻</span>}</span><span className="ld" /><span className="am">{officeWhole(l.amt)}</span></span>
+              <span className="t"><span className="nm">{l.misc ? `Misc. × ${l.rows.length}` : l.name}{l.reg && <span className="ofx-rg" aria-hidden="true"> ↻</span>}</span><span className="slip-ld" /><span className="am">{officeWhole(l.amt)}</span></span>
               <span className="mb" style={{ marginLeft: 0 }}><i style={{ width: (l.amt / mx) * 100 + "%", background: l.reg ? "var(--ofx-reg)" : "var(--coral)" }} /></span>
             </button>
           )) : <div className="slip-none">nothing yet 🌿</div>}
           {shown.length < view.lines.length && (
             <button type="button" className="slip-more" onClick={() => setAll(true)} aria-label={`show ${rest.length} more items`}>
-              <span>＋ {rest.length} more</span><span className="ld" /><span className="am">{officeWhole(rest.reduce((t, l) => t + l.amt, 0))}</span>
+              <span>＋ {rest.length} more</span><span className="slip-ld" /><span className="am">{officeWhole(rest.reduce((t, l) => t + l.amt, 0))}</span>
             </button>
           )}
           <div className="slip-dsh" />

@@ -56,7 +56,8 @@ export default function EntryEditSheet({ entry, onClose }) {
       : { amount: n, category_id: v.cat, note: v.note.trim() };
     // a moved day lands at noon in the couple's timezone (same rule as a backdated add); an unchanged day keeps its exact time
     if (v.day !== dayKey(entry.happened_at, tz)) patch.happened_at = v.day === today ? new Date().toISOString() : coupleNoonISO(v.day, tz);
-    if (!isMoment && accountsReady && (v.acct || null) !== (entry.account_id || null)) patch.account_id = v.acct || null;
+    // a row a statement matched keeps its card: moved, it would drop out of every balance
+    if (!isMoment && accountsReady && !entry.statement_id && (v.acct || null) !== (entry.account_id || null)) patch.account_id = v.acct || null;
     const { error } = await supabase.from("entries").update(patch).eq("id", entry.id);
     setBusy(false);
     if (error) toast("couldn't save — " + error.message); else onClose();
@@ -76,7 +77,7 @@ export default function EntryEditSheet({ entry, onClose }) {
         {toOffice && <small>it leaves Spending and the feed, and any 💛 on it stay behind</small>}</h3>
       {!isMoment && (
         <ExpenseSentence key={toOffice ? "o" : "g"} v={v} set={set} part={part} setPart={setPart} home={home} today={today} office={toOffice}
-          payChoices={payChoices} showPay={accountsReady && payChoices.length > 0} active={!!entry} onEnter={save} />
+          payChoices={payChoices} showPay={accountsReady && payChoices.length > 0} payLocked={entry?.statement_id ? "the bank's statement matched this on its card, so it stays there 💛 (take the statement out to change it)" : null} active={!!entry} onEnter={save} />
       )}
       {isMoment && <>
         <div className="tiles wide" role="group" aria-label="what kind of moment?">{MOMENT_TAGS.map((t) => (

@@ -2,6 +2,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, useEffect } from "react";
 import { format } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import { acctEmoji } from "@/components/AccountForm";
 import { IncomeSheet, MoveSheet, BankSheet, CardSheet, WALLET_COLORS } from "@/components/MoneySheets";
 import StatementUpload from "@/components/StatementUpload";
@@ -30,12 +31,12 @@ export default function AccountsPage() {
   const [d, refresh, error] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchMoney(supabase, couple, tracked, { tz, month, officeReady });
-  }, [key, month, moneyReady, officeReady]);
+  }, [key, month, moneyReady, officeReady], "accounts");
   // the newest few rows on each card, for the 3 lines on the card in front (lib/latest.js)
   const [lat, , latErr] = useLive(["statements", "income", "account_moves", "office_expenses", "entries"], async () => {
     if (!couple || !moneyReady || !tracked.length) return null;
     return fetchLatest(supabase, couple, tracked, { tz, officeReady });
-  }, [key, moneyReady, officeReady]);
+  }, [key, moneyReady, officeReady], "accounts-latest");
   const [setup, setSetup] = useState(false);
 
   const owners = [...new Set(tracked.map((a) => a.owner_id))];
@@ -56,7 +57,7 @@ export default function AccountsPage() {
     );
   }
   if (!d) return (<><h2 className="pane-title">{title}</h2>
-    {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <div className="scrap-empty" aria-live="polite">opening the wallet… 💛</div>}</>);
+    {error ? <LoadError error={error} onRetry={refresh} what="this page" /> : <PageWait what="the wallet" />}</>);
   return <Wallet d={d} lat={lat} latErr={!!latErr} tracked={tracked} today={today} month={month} title={title} owners={owners} error={error} refresh={refresh} />;
 }
 
@@ -253,8 +254,27 @@ function RemoveCheck({ st }) {
       const leans = (sts || []).find((x) => Array.isArray(x.ignored) && x.ignored.some((i) => notes.has(i)));
       if (leans) { setArmed(false); toast(`${accountOf(leans.account_id)?.name || "Another card"}'s statement shows a transfer on this one too — take that statement out first 💛`); return; }
     }
+    // a typed number's difference ("log it as General / Office / income" under "the bank says") was saved just before
+    // it and was inside it; without the number it would count as real money — it goes with it (the audit, 8 Dec)
+    let diff = [];
+    if (st.entered !== "read" && st.created_at) {
+      const lo = new Date(Date.parse(st.created_at) - 120000).toISOString(), hi = st.created_at;
+      const near = (q) => q.eq("account_id", st.account_id).eq("user_id", st.user_id).is("statement_id", null).gte("created_at", lo).lte("created_at", hi);
+      const found = await Promise.all([
+        near(supabase.from("entries").select("id,amount").eq("note", "not logged (bank check)")).then((r) => ({ t: "entries", ...r })),
+        near(supabase.from("office_expenses").select("id,amount").eq("item", "Not logged (bank check)")).then((r) => ({ t: "office_expenses", ...r })),
+        near(supabase.from("income").select("id,amount").eq("note", "from the bank check")).then((r) => ({ t: "income", ...r })),
+      ]);
+      if (found.some((f) => f.error)) { setArmed(false); toast("couldn't check it just now — try again"); return; }
+      diff = found.flatMap((f) => (f.data || []).map((r) => ({ t: f.t, id: r.id, amount: Number(r.amount) })));
+      for (const d of diff) {
+        const { error } = await supabase.from(d.t).delete().eq("id", d.id);
+        if (error) { setArmed(false); toast("couldn't remove it — " + error.message); return; }
+      }
+    }
     const { error } = st.entered === "read" ? await supabase.rpc("remove_statement", { p_id: st.id }) : await supabase.from("statements").delete().eq("id", st.id);
-    if (error) toast("couldn't remove it — " + error.message); else toast(st.entered === "read" ? "statement removed — everything it added is gone 💛" : `the ${shortDay(st.period_end)} number is gone 💛`);
+    const gone = diff.length ? ` — and the ${officeFmt(diff.reduce((t, d) => t + d.amount, 0))} "not logged" it added` : "";
+    if (error) toast("couldn't remove it — " + error.message); else toast(st.entered === "read" ? "statement removed — everything it added is gone 💛" : `the ${shortDay(st.period_end)} number is gone${gone} 💛`);
   }
   return <button type="button" className="link-btn" style={{ color: "var(--ink-soft)" }} onClick={go}>{armed ? "really? tap again 🥺" : "remove"}</button>;
 }

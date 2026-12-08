@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from "next/link";
 import { format } from "date-fns";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Sheet from "@/components/Sheet";
 import { acctEmoji } from "@/components/AccountForm";
 import TagSheet from "@/components/TagSheet";
@@ -60,11 +61,11 @@ export default function BudgetPage() {
       entries: entries.map((e) => ({ ...e, k: dayKey(e.happened_at, tz) })).filter((e) => e.k >= since),
       contribs: contribs.map((c) => ({ ...c, k: dayKey(c.created_at, tz) })),
     };
-  }, [tz, since, moneySince, moneyReady, budgetReady, officeReady, trackedKey]);
+  }, [tz, since, moneySince, moneyReady, budgetReady, officeReady, trackedKey], "budget");
 
   if (!budgetReady || !d) {
     return (<><h2 className="pane-title">Budget 🫙</h2>
-      {error ? <LoadError error={error} onRetry={refresh} what="the plans" /> : <div className="scrap-empty" aria-live="polite">{budgetReady ? "getting the cards out… 💛" : "the budget is on its way 💛"}</div>}</>);
+      {error ? <LoadError error={error} onRetry={refresh} what="the plans" /> : budgetReady ? <PageWait what="the plans" /> : <div className="scrap-empty" aria-live="polite">the budget is on its way 💛</div>}</>);
   }
   return (<><h2 className="pane-title">Budget 🫙</h2>
     <LoadError error={error} onRetry={refresh} what="the latest" />

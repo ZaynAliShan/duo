@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { differenceInCalendarDays, format } from "date-fns";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Book from "@/components/Book";
 import Photo from "@/components/Photo";
 import { fetchScrapbook } from "@/lib/queries/scrapbook";
@@ -22,7 +23,7 @@ const stubNo = (id) => String([...String(id)].reduce((h, ch) => (h * 31 + ch.cha
 
 export default function ScrapbookPage() {
   const { supabase, couple, me, tz } = useDuo();
-  const [d, refresh, error] = useLive(["entries", "checkins", "hearts"], () => (couple ? fetchScrapbook(supabase, couple.id) : null));
+  const [d, refresh, error] = useLive(["entries", "checkins", "hearts"], () => (couple ? fetchScrapbook(supabase, couple.id) : null), [], "scrapbook");
   const wide = useWide();
   const today = todayKey(tz);
   const items = useMemo(() => {
@@ -40,7 +41,7 @@ export default function ScrapbookPage() {
   const moved = useRef(false), jump = useRef(null);
   const open = (x) => { if (!moved.current) setLb(x); };
 
-  if (!pages) return <><h2 className="pane-title">Our scrapbook 📖</h2><LoadError error={error} onRetry={refresh} what="the scrapbook" />{!error && <div className="sb-loading">opening the book… 📖</div>}</>;
+  if (!pages) return <><h2 className="pane-title">Our scrapbook 📖</h2><LoadError error={error} onRetry={refresh} what="the scrapbook" />{!error && <PageWait what="the scrapbook" cards={2} />}</>;
 
   const months = monthsIn(pages);
   const onPage = (m) => { const i = wide ? [2 * at, 2 * at + 1] : [at]; return i.some((k) => pages[k] && (m === "start" ? pages[k].kind === "plate" : pages[k].kind === "month" && pages[k].m === m)); };

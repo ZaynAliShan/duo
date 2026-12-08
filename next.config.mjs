@@ -39,6 +39,8 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // the build's id: pages remembered on a device (lib/page-cache.js) are only painted by the build that fetched them
+  env: { DUO_BUILD: process.env.VERCEL_GIT_COMMIT_SHA || process.env.DUO_BUILD || String(Date.now()) },
   output: "standalone",
   images: { unoptimized: true },
   async headers() {

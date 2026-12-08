@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { format } from "date-fns";
 import { acctEmoji } from "@/components/AccountForm";
 import { useDuo, useLive, LoadError } from "@/components/DuoProvider";
+import PageWait from "@/components/PageWait";
 import Sheet from "@/components/Sheet";
 import CountUp from "@/components/CountUp";
 import DateField from "@/components/DateField";
@@ -18,7 +19,7 @@ import { copy } from "@/lib/copy";
    #hubJarsCard, #hubBucketCard and .contrib stay on as hooks for the UI scripts. */
 export default function GoalsPage() {
   const { supabase, couple, me, confetti, toast } = useDuo();
-  const [d, refresh, error] = useLive(["goals", "goal_contributions", "bucket_items"], () => (couple ? fetchGoals(supabase, couple.id) : null));
+  const [d, refresh, error] = useLive(["goals", "goal_contributions", "bucket_items"], () => (couple ? fetchGoals(supabase, couple.id) : null), [], "goals");
   const [view, setView] = useState("hub"); // hub | jars | bucket | history
   const [histId, setHistId] = useState(null);
   const [contrib, setContrib] = useState(null);   // { g, amount } — the add sheet, maybe with an amount already in
@@ -27,7 +28,7 @@ export default function GoalsPage() {
   const [editDream, setEditDream] = useState(null);
   const [newDream, setNewDream] = useState("");
   useEffect(() => { window.scrollTo({ top: 0 }); }, [view]);
-  if (!d) return <><h2 className="pane-title">Our goals 🎯</h2><LoadError error={error} onRetry={refresh} what="the goals" /></>;
+  if (!d) return <><h2 className="pane-title">Our goals 🎯</h2><LoadError error={error} onRetry={refresh} what="the goals" />{!error && <PageWait what="the goals" />}</>;
   const { jars, bucket } = d;
 
   async function tick(it) {

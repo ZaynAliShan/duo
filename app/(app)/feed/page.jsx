@@ -15,9 +15,6 @@ import { toPosts, byDay, storiesOf, storyQueue, todayCounts, todayWords, keepSee
 const PAGE = 100;
 const SEEN_KEY = "duo-feed-seen-v1"; // the story moments this phone has watched — only for the rings, never synced
 const ICON = { morning: "🌤", day: "☀️", evening: "🌇", night: "🌙" };
-// the last feed this tab showed: coming back to Our feed paints it at once (no placeholder, no fade-in), and the live
-// copy replaces it a moment later. Only ever this couple's, only in memory.
-let LAST = null;
 
 /** Our feed — A1 · classic golden hour, with a little sky (duo-feed-golden-sky.html).
  *  A faint sky behind the top that follows the time of day (the same four parts as Today), story circles for today's
@@ -25,9 +22,10 @@ let LAST = null;
 export default function FeedPage() {
   const { supabase, couple, me, partner, tz } = useDuo();
   const [limit, setLimit] = useState(PAGE);
-  const [live, refresh, error] = useLive(["entries", "hearts"], () => (couple ? fetchFeed(supabase, couple.id, { limit }) : { entries: [], heartsBy: {}, hasMore: false }), [limit]);
-  const data = live || (couple && LAST?.coupleId === couple.id ? LAST.data : null);
-  useEffect(() => { if (live && couple) LAST = { coupleId: couple.id, data: live }; }, [live, couple?.id]);
+  // the feed this device last showed paints at once (no placeholder, no fade-in) and the live copy replaces it a
+  // moment later ("last time, then fresh" — lib/page-cache.js); `live` is only the server's answer
+  const [data, refresh, error, { live: isLive }] = useLive(["entries", "hearts"], () => (couple ? fetchFeed(supabase, couple.id, { limit }) : { entries: [], heartsBy: {}, hasMore: false }), [limit], "feed");
+  const live = isLive ? data : null;
   // the very first load: the placeholder only shows if it takes a moment — a quick load just appears
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 250); return () => clearTimeout(t); }, []);
