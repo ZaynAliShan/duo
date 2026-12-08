@@ -39,6 +39,10 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // every page is a client component that fetches its own data, so a page's server payload holds nothing that goes
+  // stale: keep visited and prefetched tabs for 5 minutes and switch to them without asking the server (8 Dec — a tab
+  // click waited 0.6–1 s on a round trip to the server first). Signing out calls router.refresh(), which clears it.
+  experimental: { staleTimes: { dynamic: 300, static: 300 } },
   // the build's id: pages remembered on a device (lib/page-cache.js) are only painted by the build that fetched them
   env: { DUO_BUILD: process.env.VERCEL_GIT_COMMIT_SHA || process.env.DUO_BUILD || String(Date.now()) },
   output: "standalone",

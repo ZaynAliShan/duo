@@ -1,6 +1,20 @@
 {
+  "regions": [
+    "bom1"
+  ],
   "crons": [
-    { "path": "/api/keepalive", "schedule": "0 3 * * *" },
-    { "path": "/api/cleanup", "schedule": "30 3 * * *" }
-  ]
+    {
+      "path": "/api/keepalive",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cleanup",
+      "schedule": "30 3 * * *"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "goals-rings": false
+    }
+  }
 }

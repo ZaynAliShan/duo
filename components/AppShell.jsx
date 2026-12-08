@@ -27,6 +27,11 @@ export function Avatar({ profile, cls, size }) {
   );
 }
 
+// the menu's pages are fetched whole in the background and kept 5 minutes (next.config staleTimes): a tab opens at
+// once instead of waiting on the server first (8 Dec: 0.9 s → 45 ms with the trip held at 0.8 s). Production only:
+// in `next dev` every prefetch compiles and renders a page, which slowed the dev server enough to stall a sign-in.
+const PREFETCH = process.env.NODE_ENV === "production" ? true : null;
+
 export default function AppShell({ children }) {
   const { me, partner, couple, accounts, budgetReady, cycleMine, cycleTheirs, loading, loadError, reload, theme, flipTheme, supabase, toast, tz } = useDuo();
   const pathname = usePathname();
@@ -132,7 +137,7 @@ export default function AppShell({ children }) {
         <button className="add-side" id="addSide" onClick={() => setAddOpen(true)}>＋ Add an entry</button>
         {pages.map((n, i) => [
           n.group && n.group !== pages[i - 1]?.group && <div className="nav-group" key={"g-" + n.group}>{GROUPS[n.group]}</div>,
-          <Link key={n.href} href={n.href} className={"navitem" + (active(n.href) ? " active" : "")} data-pane={n.href.slice(1)}>
+          <Link key={n.href} href={n.href} prefetch={PREFETCH} className={"navitem" + (active(n.href) ? " active" : "")} data-pane={n.href.slice(1)}>
             <span className="ico">{n.ico}</span>{n.label}
           </Link>,
         ])}
@@ -170,7 +175,7 @@ export default function AppShell({ children }) {
       )}
       <nav className="tabbar" aria-label="pages">
         {bar.map((n) => (
-          <Link key={n.href} href={n.href} className={"tab" + (active(n.href) && !moreOpen ? " active" : "")} data-pane={n.href.slice(1)}>
+          <Link key={n.href} href={n.href} prefetch={PREFETCH} className={"tab" + (active(n.href) && !moreOpen ? " active" : "")} data-pane={n.href.slice(1)}>
             <span className="ico">{n.ico}</span><span className="tl">{n.tab}</span>
           </Link>
         ))}
@@ -184,7 +189,7 @@ export default function AppShell({ children }) {
         <h3 className="c-title">everything else</h3>
         <div className="tiles wide">
           {more.map((n) => (
-            <Link key={n.href} href={n.href} className={"tile" + (active(n.href) ? " on" : "")} aria-current={active(n.href) ? "page" : undefined} onClick={() => setMoreOpen(false)}>
+            <Link key={n.href} href={n.href} prefetch={PREFETCH} className={"tile" + (active(n.href) ? " on" : "")} aria-current={active(n.href) ? "page" : undefined} onClick={() => setMoreOpen(false)}>
               <span className="e" aria-hidden="true">{n.ico}</span><span className="n">{n.label}</span>
             </Link>
           ))}
