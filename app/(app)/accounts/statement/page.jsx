@@ -50,6 +50,8 @@ function Review({ acct, draft, setDraft }) {
   const [ok, setOk] = useState(false);        // "yes, it's the right card"
   const [busy, setBusy] = useState(false);
 
+  // bumped to read your rows again: something changed on another phone while this was open (the audit, 8 Dec)
+  const [fresh, setFresh] = useState(0);
   useEffect(() => {
     let alive = true;
     // a near miss may be a week off, so look a little further than the statement's own dates
@@ -60,7 +62,7 @@ function Review({ acct, draft, setDraft }) {
         officeReady ? fetchAll(() => supabase.from("office_expenses").select("id,account_id,amount,spent_on,item,statement_id").eq("user_id", me.id).gte("spent_on", from).lte("spent_on", to).order("spent_on").order("id")) : [],
         fetchAll(() => supabase.from("income").select("*").eq("user_id", me.id).gte("received_on", from).lte("received_on", to).order("received_on").order("id")),
         fetchAll(() => supabase.from("account_moves").select("*").eq("user_id", me.id).gte("moved_on", from).lte("moved_on", to).order("moved_on").order("id")),
-        fetchAll(() => supabase.from("statements").select("id,account_id,entered,period_start,period_end").eq("couple_id", couple.id).order("id")),
+        fetchAll(() => supabase.from("statements").select("id,account_id,entered,period_start,period_end,ignored").eq("couple_id", couple.id).order("id")),
         fetchAll(() => supabase.from("merchant_rules").select("*").eq("user_id", me.id).order("id")),
         // your partner's expenses with no card: they can't pick your cards, so one of these may be a payment on this statement
         fetchAll(() => supabase.from("entries").select("id,amount,category_id,note,happened_at").eq("couple_id", couple.id).neq("user_id", me.id).eq("kind", "expense").is("account_id", null).is("statement_id", null).gte("happened_at", coupleNoonISO(shiftDay(from, -1), tz)).lte("happened_at", coupleNoonISO(shiftDay(to, 1), tz)).order("happened_at").order("id")),
@@ -69,7 +71,7 @@ function Review({ acct, draft, setDraft }) {
       if (alive) setRows({ entries: withDay(entries), office, income, moves, statements, rules, theirs: withDay(theirs) });
     })().catch((e) => alive && setErr(e.message || String(e)));
     return () => { alive = false; };
-  }, [acct.id]);
+  }, [acct.id, fresh]);
 
   const review = useMemo(() => rows && buildReview(st, { acct, rows, myAccounts, rules: rows.rules, officeOn: officeReady && !!me.office_on }), [rows, st, acct, myAccounts, me.office_on, officeReady]);
   const warnings = useMemo(() => (rows ? warningsFor(st, { acct, bankId: draft.bank, bankName: draft.bankName, existing: rows.statements }) : []), [rows]);
@@ -118,9 +120,9 @@ function Review({ acct, draft, setDraft }) {
   // "same one?": the line, and under it the row it looks like
   const nearState = (x) => { const a = answers[x.key]; return !a ? ["q", "same one?"] : a.t === "same" ? ["same", "✓ same one"] : ["skip", "different"]; };
   const NearRow = (x) => { const [c, l] = nearState(x), n = x.near; return (
-    <button key={x.key} type="button" className="st-it near" onClick={() => { setAsk(x); setStep("same"); }} aria-label={`${x.name}, ${officeFmt(x.amount)} — is it the same as what ${n.theirs ? partnerName : "you"} logged? ${l}`}>
+    <button key={x.key} type="button" className="st-it near" onClick={() => { setAsk(x); setStep("same"); }} aria-label={`${x.name}, ${officeFmt(x.amount)} — is it the same as ${n.twin ? `the move ${accountOf(n.other)?.name || "another card"}'s statement saved` : `what ${n.theirs ? partnerName : "you"} logged`}? ${l}`}>
       <span className="nm">{x.name}<small>{dd(x.date)}</small></span><span className="amt">{x.dir === "in" ? "+" : ""}{officeFmt(x.amount)}</span><span className={"st-lbl " + c}>{l}</span>
-      <span className="st-note">{n.theirs ? `${partnerName} logged` : "you logged"} {doneLabel(n)} · {officeFmt(n.amount)} · {dd(n.day)}</span>
+      <span className="st-note">{n.twin ? `already saved from ${accountOf(n.other)?.name || "another card"}'s statement:` : n.theirs ? `${partnerName} logged` : "you logged"} {doneLabel(n)} · {officeFmt(n.amount)} · {dd(n.day)}</span>
     </button>); };
   const doneLabel = (m) => m.table === "office_expenses" ? m.row.item : m.table === "income" ? m.row.source_label : m.table === "account_moves" ? "money moved" : (catOf(m.row.category_id) ? `${catOf(m.row.category_id).emoji} ${catOf(m.row.category_id).name}` : "an expense") + (m.row.note ? ` · ${m.row.note}` : "");
   const Sec = ({ id, ic, tone, title, small, sum, cls = "", children }) => (
@@ -150,7 +152,13 @@ function Review({ acct, draft, setDraft }) {
     const p = payloadOf(st, review, answers, { acct, bank: draft.bank, noonOf: (d) => coupleNoonISO(d, tz), otherCat: other, accounts: myAccounts });
     const { names, ...payload } = p;
     const { data: stId, error } = await supabase.rpc("apply_statement", { p: payload });
-    if (error) { setBusy(false); toast(/already added/.test(error.message) ? "you've already added this statement 💛" : "that didn't save — nothing was changed. " + error.message); return; }
+    if (error) {
+      setBusy(false);
+      // a row it matched was changed, removed or put on a statement from another phone: read everything again, so the
+      // next try works — retrying the same list failed every time until you left the page
+      if (/not yours|already belongs/.test(error.message)) { setFresh((n) => n + 1); toast("something changed on another phone — I've checked the list again, have a look and add it once more 💛"); return; }
+      toast(/already added/.test(error.message) ? "you've already added this statement 💛" : "that didn't save — nothing was changed. " + error.message); return;
+    }
     // the bank's names for what it matched (the Wallet's latest lines). Only names: if this fails, the statement is still in.
     if (stId && names?.length) await supabase.rpc("set_bank_names", { p_statement: stId, p_names: names });
     setBusy(false);
@@ -173,16 +181,19 @@ function Review({ acct, draft, setDraft }) {
         </Sec>
       )}
 
-      <Sec id="done" ic="✓" tone="green" title={`${review.matched.length + sett.same.length + review.already.length} ${review.already.length ? "already in Duo" : "you already logged"}`} small="nothing to do" sum={fmt(sumOf(review.matched, (m) => m.line.total) + sumOf(sett.same) + sumOf(review.already, (a) => a.line.total))}>
+      <Sec id="done" ic="✓" tone="green" title={`${review.matched.length + sett.same.length + review.already.length + review.skipped.length} ${review.already.length || review.skipped.length ? "already in Duo" : "you already logged"}`} small="nothing to do" sum={fmt(sumOf(review.matched, (m) => m.line.total) + sumOf(sett.same) + sumOf(review.already, (a) => a.line.total) + review.skipped.reduce((t, l) => t + l.amount, 0))}>
         {review.matched.map((m) => (
           <div key={m.table + m.id} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{doneLabel(m)}<small>{dd(m.line.date)}{m.moves ? ` · moved onto ${acct.name}` : ""}</small></span><span className="amt">{officeFmt(m.line.total)}</span></div>
         ))}
-        {sett.same.map((x) => { const n = x.near, becomes = n.theirs ? null : bankAmount(x); return (
-          <div key={x.key} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{doneLabel(n)}<small>{dd(x.date)} · {n.theirs ? `${partnerName}'s entry — nothing added` : Math.abs(becomes - n.amount) > 0.004 ? `yours, now ${officeFmt(becomes)}` : "the one you logged"}</small></span><span className="amt">{officeFmt(x.amount)}</span></div>); })}
+        {sett.same.map((x) => { const n = x.near, becomes = n.theirs || n.twin ? null : bankAmount(x); return (
+          <div key={x.key} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{doneLabel(n)}<small>{dd(x.date)} · {n.twin ? `already saved from ${accountOf(n.other)?.name || "another card"}'s statement — nothing added` : n.theirs ? `${partnerName}'s entry — nothing added` : Math.abs(becomes - n.amount) > 0.004 ? `yours, now ${officeFmt(becomes)}` : "the one you logged"}</small></span><span className="amt">{officeFmt(x.amount)}</span></div>); })}
+        {(review.skipped || []).map((l) => (
+          <div key={"s" + l.i} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{l.payee || "a line"}<small>{dd(l.date)} · left out, as you said on the last statement</small></span><span className="amt">{officeFmt(l.amount)}</span></div>
+        ))}
         {review.already.map((a) => (
           <div key={"a" + a.table + a.id} className="st-it done"><span className="tick" aria-hidden="true">✓</span><span className="nm">{a.table === "account_moves" ? (a.line.dir === "in" ? `from ${accountOf(a.row.from_account)?.name || "another account"}` : `to ${accountOf(a.row.to_account)?.name || "another account"}`) : doneLabel(a)}<small>{dd(a.line.date)} · {a.other ? `already saved from ${accountOf(a.other)?.name || "the other card"}'s statement` : "already on an earlier statement"}</small></span><span className="amt">{officeFmt(a.line.total)}</span></div>
         ))}
-        {!review.matched.length && !sett.same.length && !review.already.length && <div className="st-empty">none — everything on this statement is new to Duo</div>}
+        {!review.matched.length && !sett.same.length && !review.already.length && !review.skipped.length && <div className="st-empty">none — everything on this statement is new to Duo</div>}
       </Sec>
 
       <Sec id="fresh" ic="＋" tone="amber" title={`${lineCount(out)} ${lineCount(out) === 1 ? "payment" : "payments"} you didn't log`} small={changed === out.length ? "each as marked below" : changed ? `added as ${usualWord}, except the ${changed} marked otherwise` : `will be added as ${usualWord}`} sum={fmt(sumOf(out))}>
@@ -207,7 +218,7 @@ function Review({ acct, draft, setDraft }) {
 
       <Sheet open={!!ask} onClose={() => { setAsk(null); setStep(null); }} className="money-sheet st-ask">
         {ask && (step === "same"
-          ? <Same x={ask} a={answers[ask.key]} who={partnerName} what={doneLabel(ask.near)} pick={(same) => setAnswer(ask, same ? { t: "same" } : { t: ask.start.t, cat: ask.start.cat || null, to: ask.start.to || null })} />
+          ? <Same x={ask} a={answers[ask.key]} who={partnerName} what={doneLabel(ask.near)} otherCard={ask.near.twin ? accountOf(ask.near.other)?.name || "another card" : null} pick={(same) => setAnswer(ask, same ? { t: "same" } : { t: ask.start.t, cat: ask.start.cat || null, to: ask.start.to || null })} />
           : <Ask x={ask} a={answerOf(ask)} step={step} setStep={setStep} pick={(a) => setAnswer(ask, a)} acct={acct} mine={myAccounts} categories={categories} officeOn={officeReady && !!me.office_on} />)}
       </Sheet>
     </div>
@@ -217,16 +228,16 @@ function Review({ acct, draft, setDraft }) {
 /** "Same one?" — the bank's line beside the row it looks like, and two big answers. Yes: nothing is added (your own row
  *  takes the bank's amount; your partner's is left alone). No: it's an ordinary new line again. */
 const BECOMES = { office: "Office", general: "General", mine: "moved to your own account", sent: "money you sent", income: "income", from: "moved from your own account", refund: "a refund", skip: "not added" };
-function Same({ x, a, who, what, pick }) {
-  const n = x.near, becomes = n.theirs ? null : bankAmount(x), changes = !n.theirs && Math.abs(becomes - n.amount) > 0.004;
+function Same({ x, a, who, what, pick, otherCard = null }) {
+  const n = x.near, keep = n.theirs || n.twin, becomes = keep ? null : bankAmount(x), changes = !keep && Math.abs(becomes - n.amount) > 0.004;
   return <>
     <div className="ms-title">Same one?</div>
     <div className="st-cmp">
       <div><span className="w">The bank</span><span className="n">{x.name}<small>{format(fromKey(x.date), "d MMM")}</small></span><span className="a">{officeFmt(x.amount)}</span></div>
-      <div><span className="w">{n.theirs ? `${who} logged` : "You logged"}</span><span className="n">{what}<small>{format(fromKey(n.day), "d MMM")}{n.theirs ? " · no card" : ""}</small></span><span className="a">{officeFmt(n.amount)}</span></div>
+      <div><span className="w">{n.twin ? `${otherCard}'s statement` : n.theirs ? `${who} logged` : "You logged"}</span><span className="n">{what}<small>{format(fromKey(n.day), "d MMM")}{n.theirs ? " · no card" : ""}</small></span><span className="a">{officeFmt(n.amount)}</span></div>
     </div>
     <div className="st-big">
-      <button type="button" className={a?.t === "same" ? "on" : ""} onClick={() => pick(true)}><span className="e" aria-hidden="true">✓</span><span>Yes, the same one<small>{n.theirs ? `nothing new is added · ${who}'s entry stays as it is` : changes ? `nothing new is added · your entry becomes ${officeFmt(becomes)}, like the bank` : "nothing new is added"}</small></span></button>
+      <button type="button" className={a?.t === "same" ? "on" : ""} onClick={() => pick(true)}><span className="e" aria-hidden="true">✓</span><span>Yes, the same one<small>{n.twin ? `nothing new is added · it's the move already saved from ${otherCard}` : n.theirs ? `nothing new is added · ${who}'s entry stays as it is` : changes ? `nothing new is added · your entry becomes ${officeFmt(becomes)}, like the bank` : "nothing new is added"}</small></span></button>
       <button type="button" className={a && a.t !== "same" ? "on" : ""} onClick={() => pick(false)}><span className="e" aria-hidden="true">＋</span><span>No, a different payment<small>{x.start.t === "skip" ? "it's left out, as last time" : `it's added as ${BECOMES[x.start.t] || "General"} — you can say what it was`}</small></span></button>
     </div>
   </>;

@@ -165,7 +165,9 @@ export function IncomeSheet({ open, onClose, row, today, intoChoices, startInto 
 /* ---------------------------------------------------------------------------
  * move money
  * ------------------------------------------------------------------------- */
-export function MoveSheet({ open, onClose, row, today, mine, startFrom }) {
+/** `bankAcct`: the card whose statement matched this move (when one did). That side keeps its card — moved, the move
+ *  would leave that card's statement and every balance (the audit, 8 Dec); the other side can still be corrected. */
+export function MoveSheet({ open, onClose, row, today, mine, startFrom, bankAcct = null }) {
   const { supabase, couple, me, toast } = useDuo();
   const home = homePart() === "cat" ? "to" : "amt";
   const blank = () => ({ amt: "", from: startFrom || mine.find((a) => a.kind !== "cash")?.id || null, to: undefined, day: today, note: "" });
@@ -204,7 +206,10 @@ export function MoveSheet({ open, onClose, row, today, mine, startFrom }) {
     if (error) toast("couldn't remove it — " + error.message); else { toast("move removed"); onClose(); }
   }
   useTyping(open && part !== "note", v.amt, (amt) => set({ amt }), save);
-  const hint = { amt: "how much?", from: "out of which account?", to: "where did it go?", day: "when?", note: v.to === null ? "who was it for? (optional)" : "a little note (optional)" }[part] || "tap an underlined word to change it";
+  const lockFrom = !!row?.statement_id && !!bankAcct && row.from_account === bankAcct;
+  const lockTo = !!row?.statement_id && !!bankAcct && row.to_account === bankAcct;
+  const LOCKED = "the bank's statement matched this on this card, so it stays there 💛 (take the statement out to change it)";
+  const hint = { amt: "how much?", from: lockFrom ? LOCKED : "out of which account?", to: lockTo ? LOCKED : "where did it go?", day: "when?", note: v.to === null ? "who was it for? (optional)" : "a little note (optional)" }[part] || "tap an underlined word to change it";
   return (
     <Sheet open={open} onClose={onClose} className="add-sheet money-sheet">
       <div className="ms-title">{row ? "edit this move" : "move money"} <small>not spending, not income</small></div>
@@ -219,8 +224,8 @@ export function MoveSheet({ open, onClose, row, today, mine, startFrom }) {
         <div className="say-hint" aria-live="polite">{hint}</div>
         <div className="say-area">
           {part === "amt" && <Keys amt={v.amt} setAmt={(amt) => set({ amt })} />}
-          {part === "from" && <div className="pick-row" role="group" aria-label="from which account?">{mine.map((a) => <button key={a.id} type="button" className={"pick" + (v.from === a.id ? " on" : "")} aria-pressed={v.from === a.id} onClick={() => choose({ from: a.id, to: v.to === a.id ? undefined : v.to })}>{label(a)}</button>)}</div>}
-          {part === "to" && <div className="pick-row" role="group" aria-label="to where?">{toChoices.map((a) => <button key={a.id || "sent"} type="button" className={"pick" + ((a.kind === "sent" ? v.to === null : v.to === a.id) ? " on" : "")} onClick={() => choose({ to: a.kind === "sent" ? null : a.id })}>{label(a)}</button>)}</div>}
+          {part === "from" && !lockFrom && <div className="pick-row" role="group" aria-label="from which account?">{mine.map((a) => <button key={a.id} type="button" className={"pick" + (v.from === a.id ? " on" : "")} aria-pressed={v.from === a.id} onClick={() => choose({ from: a.id, to: v.to === a.id ? undefined : v.to })}>{label(a)}</button>)}</div>}
+          {part === "to" && !lockTo && <div className="pick-row" role="group" aria-label="to where?">{toChoices.map((a) => <button key={a.id || "sent"} type="button" className={"pick" + ((a.kind === "sent" ? v.to === null : v.to === a.id) ? " on" : "")} onClick={() => choose({ to: a.kind === "sent" ? null : a.id })}>{label(a)}</button>)}</div>}
           {part === "day" && <DayPick day={v.day} today={today} onPick={(k) => choose({ day: k })} />}
           {part === "note" && <NoteBox value={v.note} onChange={(note) => set({ note })} onDone={() => setPart(home === "amt" ? "amt" : "")} />}
         </div>

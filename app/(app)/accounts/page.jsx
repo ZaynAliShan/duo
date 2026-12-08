@@ -201,6 +201,7 @@ function Wallet({ d, lat, latErr, tracked, today, month, title, owners, error, r
             <span className="k">⬇ came in</span><span className="v">{fmt(flow.came)}</span>
             {/* money from one of your own cards Duo keeps no balance for came in too (decision 24, the other half of 14) */}
             {flow.movedIn > 0 && <><span className="k sub">↙️ of it, from other cards</span><span className="v sub">{fmt(flow.movedIn)}</span></>}
+            {flow.refund > 0 && <><span className="k sub">↩️ of it, refunds</span><span className="v sub">{fmt(flow.refund)}</span></>}
             {OUTS.filter(([k]) => flow[k]).map(([k, l, c]) => <Fragment key={k}><span className="k"><i style={{ background: c }} />{l}</span><span className="v">−{fmt(flow[k])}</span></Fragment>)}
             <span className="k tot">{flow.left >= 0 ? "stayed in the accounts" : "more went out than came in"}</span><span className="v tot">{fmt(Math.abs(flow.left))}</span>
           </div>
@@ -220,7 +221,8 @@ function Wallet({ d, lat, latErr, tracked, today, month, title, owners, error, r
       {myAccounts.some((a) => a.kind !== "cash") && <button type="button" className="link-btn acc-more" onClick={() => setSheet({ kind: "card", acct: null })}>＋ keep a balance for another card</button>}
 
       <IncomeSheet open={sheet?.kind === "income"} onClose={() => setSheet(null)} row={sheet?.row} today={today} intoChoices={myAccounts} startInto={isMine ? front.id : null} />
-      <MoveSheet open={sheet?.kind === "move"} onClose={() => setSheet(null)} row={sheet?.row} today={today} mine={myAccounts} startFrom={isMine ? front.id : null} />
+      <MoveSheet open={sheet?.kind === "move"} onClose={() => setSheet(null)} row={sheet?.row} today={today} mine={myAccounts} startFrom={isMine ? front.id : null}
+        bankAcct={sheet?.row?.statement_id ? d?.statements?.find((s) => s.id === sheet.row.statement_id)?.account_id ?? null : null} />
       <BankSheet open={sheet?.kind === "bank"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} expectedOn={expectedOn} startOn={startOn} />
       <CardSheet open={sheet?.kind === "card"} onClose={() => setSheet(null)} acct={sheet?.acct} today={today} mine={myAccounts} />
       <LineSheet line={sheet?.kind === "line" ? sheet.line : null} acct={sheet?.line ? tracked.find((a) => a.id === sheet.acctId) || front : front} today={today}

@@ -12,7 +12,7 @@ import { fetchAll } from "@/lib/queries/all";
 import { fmt, fmtShort, dayKey, todayKey, fromKey, coupleNoonISO } from "@/lib/format";
 import { CAT_COLORS } from "@/lib/palette";
 import { trackedOf, fetchMoney } from "@/lib/queries/money";
-import { balanceOf } from "@/lib/balance";
+import { balanceOf, paidFromPartnerCard } from "@/lib/balance";
 import { monthOf, shiftMonth, planFor, cameIn, spentBy, savedBy, picture, paceOf, perDay, suggestionsFor, labelFit, budgetCards, monthsFor, untagged, ceilingFor, roomFor, paidOut } from "@/lib/budget";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "⌫"];
@@ -41,7 +41,7 @@ export default function BudgetPage() {
   const [d, refresh, error] = useLive(["budget_months", "budget_lines", "entries", "goal_contributions", "goals", "categories", "accounts", "income", "account_moves", "statements", "office_expenses"], async () => {
     if (!couple || !budgetReady) return null;
     const none = Promise.resolve([]);
-    const [months, lines, entries, contribs, goals, income, moves, money] = await Promise.all([
+    const [months, lines, entries, contribs, goals, income, moves, money, sts] = await Promise.all([
       fetchAll(() => supabase.from("budget_months").select("*").eq("couple_id", couple.id).order("month").order("account_id")),
       fetchAll(() => supabase.from("budget_lines").select("*").eq("couple_id", couple.id).order("month").order("id")),
       // a day is the couple's day: start a day early, then keep only the right ones
@@ -53,11 +53,14 @@ export default function BudgetPage() {
       moneyReady ? fetchAll(() => supabase.from("account_moves").select("id,kind,from_account,to_account,amount,moved_on,statement_id").eq("couple_id", couple.id).gte("moved_on", moneySince).order("moved_on").order("id")) : none,
       // what's in each card that keeps a balance (the ceiling for its money to plan)
       moneyReady && tracked.length ? fetchMoney(supabase, couple, tracked, { tz, month: now.slice(0, 7), officeReady }) : Promise.resolve(null),
+      // entries a statement called "the same one" as a partner's card payment (never asked to tag — lib/balance.js)
+      moneyReady ? fetchAll(() => supabase.from("statements").select("id,ignored").eq("couple_id", couple.id).order("id")).catch(() => []) : none,
     ]);
     const balances = {}, outNow = {}; // outNow: Office and moves out of each card this month (added back to its ceiling)
     if (money) for (const a of tracked) { balances[a.id] = balanceOf(a, money)?.amount ?? null; outNow[a.id] = paidOut(now, money, a.id).total; }
     return {
       months, lines, goals: must(goals), income, moves, balances, outNow, statements: money?.statements || null,
+      paidByPartner: [...paidFromPartnerCard(sts || [])],
       entries: entries.map((e) => ({ ...e, k: dayKey(e.happened_at, tz) })).filter((e) => e.k >= since),
       contribs: contribs.map((c) => ({ ...c, k: dayKey(c.created_at, tz) })),
     };
@@ -132,7 +135,8 @@ function Plans({ d, today, view, setView, refresh }) {
   const fit = labelFit([...words.map((w) => w.amt), Math.max(0, pic.unplanned || 0)].filter((x) => x != null), words.map((w) => w.of).filter(Boolean));
   const tapJar = (l) => (past ? finished() : setSheet({ t: "line", kind: l.kind, id: l.id, key: l.key }));
 
-  const ut = past ? { total: 0, rows: [] } : untagged(view, d.entries);
+  // your partner's statement said "the same one" for some of these: paid from their card, so not asked about (8 Dec)
+  const ut = past ? { total: 0, rows: [] } : untagged(view, (d.entries || []).filter((e) => !(d.paidByPartner || []).includes(e.id)));
   const mineUt = ut.rows.filter((e) => e.user_id === me.id), theirsUt = ut.rows.filter((e) => e.user_id !== me.id);
   const tracked = trackedOf(accounts).length > 0;
 

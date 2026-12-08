@@ -86,11 +86,11 @@ describe("cameIn — the picked card", () => {
       { kind: "transfer", from_account: "per", to_account: "alf", amount: 5000, moved_on: "2026-12-06", statement_id: "s2" }, // the same one, from the other statement
       { kind: "transfer", from_account: "per", to_account: "alf", amount: 5000, moved_on: "2026-12-20", statement_id: "s2" }, // a second, real one
       { kind: "transfer", from_account: "alf", to_account: "per", amount: 70000, moved_on: "2026-12-02" },                  // out: not taken off
-      { kind: "refund", from_account: null, to_account: "alf", amount: 300, moved_on: "2026-12-07" },                    // a refund isn't money in
+      { kind: "refund", from_account: null, to_account: "alf", amount: 300, moved_on: "2026-12-07" },                    // a refund paid back onto it: money in (8 Dec)
     ],
   };
   it("income on it plus money moved into it, the same transfer once", () => {
-    expect(cameIn("2026-12-01", rows, "alf")).toEqual({ total: 260000, income: 250000, movedIn: 10000 });
+    expect(cameIn("2026-12-01", rows, "alf")).toEqual({ total: 260300, income: 250000, movedIn: 10000, refund: 300 });
   });
   it("two hand-logged transfers of the same amount both count", () => {
     const r = { moves: [{ kind: "transfer", from_account: "a", to_account: "b", amount: 10, moved_on: "2026-12-01" }, { kind: "transfer", from_account: "a", to_account: "b", amount: 10, moved_on: "2026-12-01" }] };
@@ -104,7 +104,7 @@ describe("cameIn — the picked card", () => {
       { kind: "transfer", from_account: "untracked", to_account: "alf", amount: 8000, moved_on: "2026-12-12", statement_id: "sx2" }, // a second, real one (the same card's next statement)
       { kind: "transfer", from_account: "cash", to_account: "alf", amount: 700, moved_on: "2026-12-13" },                              // cash put in
     ] };
-    expect(cameIn("2026-12-01", r, "alf")).toEqual({ total: 16700, income: 0, movedIn: 16700 });
+    expect(cameIn("2026-12-01", r, "alf")).toEqual({ total: 16700, income: 0, movedIn: 16700, refund: 0 });
   });
   it("another card, and no card picked", () => {
     expect(cameIn("2026-12-01", rows, "per").total).toBe(79000);

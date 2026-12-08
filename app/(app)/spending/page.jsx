@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfMonth } from "date-fns";
 import Link from "next/link";
+import { paidFromPartnerCard } from "@/lib/balance";
 import { useDuo, useLive, must, LoadError } from "@/components/DuoProvider";
 import PageWait from "@/components/PageWait";
 import MiniCal from "@/components/MiniCal";
@@ -28,14 +29,17 @@ const first = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 export default function SpendingPage() {
   const { supabase, couple, tz } = useDuo();
   const today = todayKey(tz);
-  const [d, refresh, error] = useLive(["entries", "goal_contributions", "goals", "categories", "accounts", "profiles"], async () => {
+  const [d, refresh, error] = useLive(["entries", "goal_contributions", "goals", "categories", "accounts", "profiles", "statements"], async () => {
     if (!couple) return null;
-    const [entries, contribs, goals] = await Promise.all([
+    const [entries, contribs, goals, statements] = await Promise.all([
       fetchAll(() => supabase.from("entries").select("id,user_id,amount,category_id,account_id,note,happened_at").eq("couple_id", couple.id).eq("kind", "expense").order("happened_at").order("id")),
       fetchAll(() => supabase.from("goal_contributions").select("id,user_id,goal_id,amount,note,created_at").eq("couple_id", couple.id).order("created_at").order("id")),
       supabase.from("goals").select("id,name,emoji,color").eq("couple_id", couple.id),
+      // your expenses a statement of your partner's called "the same one": paid from their card, never asked to tag
+      fetchAll(() => supabase.from("statements").select("id,ignored").eq("couple_id", couple.id).order("id")).catch(() => []),
     ]);
     return {
+      paidByPartner: [...paidFromPartnerCard(statements)],
       entries: entries.map((x) => ({ ...x, k: dayKey(x.happened_at, tz) })),
       contribs: contribs.map((x) => ({ ...x, k: dayKey(x.created_at, tz), happened_at: x.created_at })),
       goals: must(goals),
@@ -94,7 +98,7 @@ function Picture({ d, today, refresh }) {
       bars: stepped ? trend(mine, p, today) : null,
       pays: spend ? byAccount(list, accounts) : [],
       top: spend ? topN(list, 5) : [],
-      untagged: spend && (who === "all" || who === me.id) ? list.filter((x) => x.user_id === me.id && !x.account_id) : [],
+      untagged: spend && (who === "all" || who === me.id) ? list.filter((x) => x.user_id === me.id && !x.account_id && !(d.paidByPartner || []).includes(x.id)) : [],
     };
   }, [d, kind, who, mode, p.start, p.end, today, categories, accounts, me.id, pair]);
 

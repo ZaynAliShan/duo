@@ -241,7 +241,8 @@ describe("the review", () => {
       const p = payloadOf(st, rp, { [c.key]: { t: "same" } }, ctx);
       expect(p.matched).toEqual([]);
       expect(p.entries).toEqual([]);
-      expect(p.ignored).toHaveLength(1); // the line is left out; her entry stays hers
+      expect(p.ignored).toHaveLength(2); // the line is left out; her entry stays hers…
+      expect(p.ignored).toContain("theirs:h1"); // …and is marked paid from this card, so she isn't asked to tag it (8 Dec)
     });
     it("prefers yours to your partner's, and uses each logged row once", () => {
       const both = buildReview(st, { acct, rows: { ...none, entries: [{ id: "n1", kind: "expense", account_id: null, amount: 1200, day: "2026-01-07" }], theirs: [{ id: "h1", amount: 1200, day: "2026-01-07" }, { id: "h2", amount: 990, day: "2026-01-05" }] }, myAccounts });
@@ -407,5 +408,78 @@ describe("money to or from your own name with more than one other card: Duo asks
     expect(buildReview(st, { acct: P, rows, myAccounts: [P, V, untracked, C] }).items.find((x) => x.dir === "out" && x.own).askCard).toBe(true);
     // saying it was something else (General) also ends the wait
     expect(settle(rv, { [out.key]: { t: "general", cat: "x" }, [inn.key]: { t: "income" } }).pick).toEqual([]);
+  });
+});
+
+// the audit, 8 Dec: the eight smaller fixes
+import { fingerprint } from "../lib/statements/review.js";
+import { paidFromPartnerCard, startOf, flowOf } from "../lib/balance.js";
+describe("audit fixes (8 Dec)", () => {
+  const A = { id: "A", name: "Faysal", kind: "card", tracked: true }, V = { id: "V", name: "Vault", kind: "card", tracked: true }, C = { id: "C", name: "Cash", kind: "cash" };
+  const mine = [A, V, C];
+  const none = { entries: [], office: [], income: [], moves: [], statements: [] };
+  const line = (o) => ({ date: "2026-02-10", amount: 10000, dir: "in", payee: "Sam Rivers", kind: "transfer", desc: "IBFT FROM SAM RIVERS", ...o });
+  const stOf = (lines) => ({ holder: "SAM RIVERS", periodStart: "2026-02-01", periodEnd: "2026-02-28", lines });
+  const ctx = { acct: A, bank: "faysal", noonOf: (d) => d + "T07:00:00Z", otherCat: "other", accounts: mine };
+
+  it("a transfer the other card's statement saved, landing a week later: asked 'same one?', and yes saves nothing", () => {
+    const rows = { ...none, statements: [{ id: "sv", account_id: "V", period_start: "2026-01-01", period_end: "2026-01-31" }],
+      moves: [{ id: "m1", kind: "transfer", from_account: "V", to_account: "A", amount: 10000, moved_on: "2026-02-03", statement_id: "sv" }] };
+    const st = stOf([line({ date: "2026-02-09" })]); // 6 days after Vault's side: too far for "already saved"
+    const rv = buildReview(st, { acct: A, rows, myAccounts: mine });
+    expect(rv.already).toHaveLength(0);
+    const x = rv.items[0];
+    expect(x.near).toMatchObject({ table: "account_moves", id: "m1", twin: true, other: "V" });
+    const p = payloadOf(st, rv, { [x.key]: { t: "same" } }, ctx);
+    expect(p.moves).toEqual([]); expect(p.income).toEqual([]); expect(p.matched).toEqual([]);
+    expect(p.ignored).toContain("move:m1"); // inside this card's number: not added on top (lib/balance.js seenHere)
+    // "no, a different payment": saved as usual
+    expect(payloadOf(st, rv, { [x.key]: { t: "from", to: "V" } }, ctx).moves).toHaveLength(1);
+  });
+
+  it("a line you left out on an overlapping earlier statement stays left out, and is noted again", () => {
+    const l = line({ dir: "out", payee: "Bank transfer", kind: "transfer", desc: "IBFT 123", amount: 5000 });
+    const rows = { ...none, statements: [{ id: "s1", account_id: "A", period_start: "2026-01-15", period_end: "2026-02-15", ignored: [fingerprint(l)] }] };
+    const st = stOf([l]);
+    const rv = buildReview(st, { acct: A, rows, myAccounts: mine });
+    expect(rv.items).toHaveLength(0);
+    expect(rv.skipped).toHaveLength(1);
+    expect(payloadOf(st, rv, {}, ctx).ignored).toContain(fingerprint(l));
+    // another card's "left out" list doesn't count here
+    const other = buildReview(st, { acct: A, rows: { ...rows, statements: [{ ...rows.statements[0], account_id: "V" }] }, myAccounts: mine });
+    expect(other.items).toHaveLength(1);
+  });
+
+  it("a remembered card that was archived: asks which card again instead of 'sent' or a move from a card that's gone", () => {
+    const st = stOf([line({ dir: "out", payee: "Ali Khan", desc: "IBFT TO ALI KHAN", amount: 2000 })]);
+    const rules = [{ pattern: patternOf("Ali Khan"), answer: "mine", to_account: "OLD" }];
+    const two = [A, V, { id: "W", name: "Wallet", kind: "card" }, C];
+    const rv = buildReview(st, { acct: A, rows: none, myAccounts: two, rules });
+    expect(rv.items[0].start).toMatchObject({ t: "mine", to: null, remembered: true });
+    expect(rv.items[0].askCard).toBe(true);
+    // with just one other card, it goes there
+    expect(buildReview(st, { acct: A, rows: none, myAccounts: mine, rules }).items[0].start.to).toBe("V");
+    // "from" a card that's gone is never saved as a move from it
+    const inn = stOf([line({ payee: "Ali Khan", desc: "IBFT FROM ALI KHAN" })]);
+    const r2 = buildReview(inn, { acct: A, rows: none, myAccounts: mine });
+    const p = payloadOf(inn, r2, { [r2.items[0].key]: { t: "from", to: "OLD" } }, ctx);
+    expect(p.moves).toEqual([]); expect(p.income).toHaveLength(1);
+  });
+
+  it("your partner's entry you called the same one is marked paid from your card", () => {
+    expect([...paidFromPartnerCard([{ ignored: ["theirs:h1", "move:m1", "2026|1|out|x"] }, { ignored: null }, {}])]).toEqual(["h1"]);
+  });
+
+  it("a starting balance set later the same day as a bank number is the newer word", () => {
+    const card = { id: "A", opening_balance: 900, opening_on: "2026-02-10", opening_set_at: "2026-02-10T12:00:00Z" };
+    const st = [{ id: "s", account_id: "A", period_end: "2026-02-10", closing_balance: 1000, entered: "typed", created_at: "2026-02-10T09:00:00Z" }];
+    expect(startOf(card, st).amount).toBe(900);
+    expect(startOf({ ...card, opening_set_at: "2026-02-10T08:00:00Z" }, st).amount).toBe(1000); // set before it: the bank's
+    expect(startOf({ ...card, opening_set_at: undefined }, st).amount).toBe(1000);              // no moment known: as before
+  });
+
+  it("a refund counts as money in for the month", () => {
+    const f = flowOf("2026-02", [A], { ...none, moves: [{ id: "r", kind: "refund", from_account: null, to_account: "A", amount: 450, moved_on: "2026-02-04" }] });
+    expect(f).toMatchObject({ refund: 450, came: 450, left: 450 });
   });
 });

@@ -190,7 +190,7 @@ describe("the bank's word", () => {
 describe("the month's flow", () => {
   it("follows the accounts with a balance", () => {
     const f = flowOf("2026-01", [bank, save], rows);
-    expect(f).toEqual({ inc: 300, movedIn: 0, came: 300, general: 140, office: 10.25, cashOut: 50, sent: 25, moved: 0, out: 225.25, left: 74.75 });
+    expect(f).toEqual({ inc: 300, movedIn: 0, refund: 0, came: 300, general: 140, office: 10.25, cashOut: 50, sent: 25, moved: 0, out: 225.25, left: 74.75 });
   });
   it("leaves out other months, cash spending and moves between your own accounts", () => {
     expect(flowOf("2026-02", [bank, save], rows).out).toBe(0);
@@ -212,12 +212,12 @@ describe("the month's flow", () => {
         { id: "u2", kind: "transfer", from_account: "c", to_account: "s", amount: "700", moved_on: "2026-03-04" },   // cash put into a card: in
         { id: "t1", kind: "transfer", from_account: "b", to_account: "s", amount: "9000", moved_on: "2026-03-05" },  // tracked → tracked: neither
         { id: "t2", kind: "transfer", from_account: "s", to_account: "b", amount: "3000", moved_on: "2026-03-06" },  // …either way
-        { id: "r1", kind: "refund", from_account: null, to_account: "b", amount: "400", moved_on: "2026-03-07" },     // not from your own card
+        { id: "r1", kind: "refund", from_account: null, to_account: "b", amount: "400", moved_on: "2026-03-07" },     // a refund: came in too (8 Dec), not "from other cards"
         { id: "u3", kind: "transfer", from_account: "x", to_account: "c", amount: "100", moved_on: "2026-03-08" },   // into cash: not the wallet
         { id: "u4", kind: "transfer", from_account: "x", to_account: "b", amount: "5000", moved_on: "2026-04-01" },  // next month
       ] };
     const f = flowOf("2026-03", [bank, save], r);
-    expect(f).toMatchObject({ inc: 1000, movedIn: 5700, came: 6700, moved: 0, out: 0, left: 6700 });
+    expect(f).toMatchObject({ inc: 1000, movedIn: 5700, refund: 400, came: 7100, moved: 0, out: 0, left: 7100 });
   });
   it("counts a transfer from an untracked card that two statements both saved once (decision 24 + 13)", () => {
     const st = [{ id: "stX", account_id: "x" }, { id: "stB", account_id: "b" }];
