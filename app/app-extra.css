@@ -1880,3 +1880,11 @@ body:has(.fd[data-sky="night"]){--fd-st:#B9AEDB;--fd-sky:radial-gradient(circle 
 .td-wk.pw-bars{gap:8px;}
 .td-wk.pw-bars .bl{flex:1;height:9%;min-height:6px;max-width:24px;border-radius:6px 6px 2px 2px;}
 @media (prefers-reduced-motion: reduce){.bl,.sync-chip,.sync-chip i,.pw{animation:none !important;}}
+
+/* ───── the line across the top while the next page is on its way (components/NavProgress.jsx, 8 Dec) ───── */
+.nav-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:9999;pointer-events:none;transform-origin:left;
+  background:linear-gradient(90deg,var(--coral),var(--coral-deep));box-shadow:0 0 8px color-mix(in srgb,var(--coral) 60%,transparent);
+  animation:navGo 8s cubic-bezier(.08,.82,.17,1) both;}
+.nav-progress.done{animation:none;transform:scaleX(1);opacity:0;transition:opacity .3s .05s;}
+@keyframes navGo{from{transform:scaleX(.08);}to{transform:scaleX(.92);}}
+@media (prefers-reduced-motion: reduce){.nav-progress{animation:none;transform:scaleX(.6);}}

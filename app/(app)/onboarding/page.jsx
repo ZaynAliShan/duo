@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { navStart } from "@/components/NavProgress";
 import { useDuo } from "@/components/DuoProvider";
 import { SWATCHES } from "@/lib/palette";
 import PhotoCrop from "@/components/PhotoCrop";
@@ -38,8 +39,8 @@ export default function Onboarding() {
   // already in a Duo of one, arriving with someone's invite (both pressed "Start a Duo"): /waiting offers "join theirs instead"
   useEffect(() => {
     if (!me?.couple_id || step !== "done" || loading) return;
-    if (readCookie("duo_invite") && !partner) { router.replace("/waiting"); return; }
-    clearInviteCookie(); router.replace("/today");
+    if (readCookie("duo_invite") && !partner) { navStart(); router.replace("/waiting"); return; }
+    clearInviteCookie(); navStart(); router.replace("/today");
   }, [me?.couple_id, step, loading]);
 
   async function saveProfile(e) {
@@ -47,13 +48,13 @@ export default function Onboarding() {
     if (!name.trim()) return;
     setBusy(true); setErr("");
     const { error } = await supabase.from("profiles").update({ display_name: name.trim(), avatar_color: color, avatar_url: photoPath }).eq("id", me.id);
-    setBusy(false);
-    if (error) { setErr("couldn't save that — try again 💛"); return; }
+    if (error) { setBusy(false); setErr("couldn't save that — try again 💛"); return; }
     await reload();
     // decide from the freshest row, not the `me` this closure captured before the reload
     const { data: fresh } = await supabase.from("profiles").select("couple_id").eq("id", me.id).maybeSingle();
     const linked = !!fresh?.couple_id;
     const inv = readCookie("duo_invite");
+    setBusy(false); // "saving…" until the next step is on screen, not before the reload (8 Dec)
     if (inv && !linked) { setCode(decodeURIComponent(inv)); setStep("join"); }
     else setStep(linked ? "done" : "choose");
   }
@@ -71,9 +72,9 @@ export default function Onboarding() {
   async function startDuo() {
     setBusy(true); setErr("");
     const { error } = await supabase.rpc("create_couple");
-    setBusy(false);
-    if (error) { setErr(error.message); return; }
-    await reload();
+    if (error) { setBusy(false); setErr(error.message); return; }
+    // "one sec…" stays until the waiting page is here
+    navStart(); await reload();
     router.replace("/waiting");
   }
   async function join(e) {
@@ -81,12 +82,11 @@ export default function Onboarding() {
     if (code.trim().length < 6) return;
     setBusy(true); setErr("");
     const { error } = await supabase.rpc("redeem_invite", { p_code: code.trim().toUpperCase() });
-    setBusy(false);
-    if (error) { setErr(error.message.replace(/^.*?: /, "")); clearInviteCookie(); return; }
+    if (error) { setBusy(false); setErr(error.message.replace(/^.*?: /, "")); clearInviteCookie(); return; }
     clearInviteCookie();
     toast("You're linked! 🎉");
     confetti(); // the waiting screen promises confetti on both phones; the provider only fires it for the one who waited
-    await reload();
+    navStart(); await reload(); // "linking…" stays until Today is here
     router.replace("/today");
   }
   useEffect(() => { if (step === "join" && code.length >= 6 && readCookie("duo_invite")) join(); }, [step]);

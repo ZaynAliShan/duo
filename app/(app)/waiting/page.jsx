@@ -6,6 +6,7 @@ import { useDuo } from "@/components/DuoProvider";
 import { copy } from "@/lib/copy";
 import { inviteMessage } from "@/lib/invite-text";
 import { signOutClean } from "@/lib/session";
+import { navStart } from "@/components/NavProgress";
 import { readInvite, clearInviteCookie, inviteCodeFrom } from "@/lib/invite-cookie";
 
 export default function Waiting() {
@@ -75,12 +76,12 @@ export default function Waiting() {
     if (kept && !armed) { setArmed(true); return; }
     setBusy(true);
     const { error } = await supabase.rpc("join_instead", { p_code: other });
-    setBusy(false); setArmed(false); clearInviteCookie();
+    setArmed(false); clearInviteCookie();
     // both pasted each other's code in the same moment: join_instead locks both Duos in a fixed order, so the second
     // waits and comes back linked too (7 Dec). Should the database still ever stop one of the two, that one tries again
-    if (error) { toast(/deadlock/i.test(error.message) ? "they were joining you at the same moment — try once more 💛" : error.message.replace(/^.*?: /, "")); return; }
+    if (error) { setBusy(false); toast(/deadlock/i.test(error.message) ? "they were joining you at the same moment — try once more 💛" : error.message.replace(/^.*?: /, "")); return; }
     // "You're linked! 🎉" and the confetti come from the provider's reload (it saw this person alone), not twice
-    await reload();
+    navStart(); await reload(); // "linking…" stays until Today is here (8 Dec)
     router.replace("/today");
   }
   async function signOut() { await signOutClean(supabase); router.replace("/login"); router.refresh(); }
@@ -99,7 +100,7 @@ export default function Waiting() {
           <button className="save-btn" onClick={share} disabled={!code}>Share the invite 💌</button>
         </div>
         <button className="ghost-btn" onClick={copyInvite} disabled={!code}>copy invite</button>
-        <button className="ghost-btn" onClick={() => router.push("/today")}>start logging meanwhile →</button>
+        <button className="ghost-btn" onClick={() => { navStart(); router.push("/today"); }}>start logging meanwhile →</button>
         <div className="tiny">
           <button className="link-btn" onClick={fresh} disabled={busy}>new code</button> ·
           <button className="link-btn" onClick={signOut}>sign out</button>

@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { copy } from "@/lib/copy";
 import { safeNext } from "@/lib/format";
+import { navStart } from "@/components/NavProgress";
 
 export default function LoginPage() {
   return <Suspense fallback={null}><LoginInner /></Suspense>;
@@ -17,6 +18,7 @@ function LoginInner() {
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false); // signed in: Duo is opening
   const [err, setErr] = useState("");
   const [offerCreate, setOfferCreate] = useState(false); // sign-in failed → offer to create the account
 
@@ -28,7 +30,8 @@ function LoginInner() {
 
   // only a same-origin path may be the destination — `?next=https://…` is a phishing primitive
   const next = safeNext(params.get("next"));
-  const go = () => { try { localStorage.setItem("duo-login-email", email.trim()); } catch {} router.replace(next); router.refresh(); };
+  // the button stays "opening Duo…" until the next page is here: nothing looks undone in between (8 Dec)
+  const go = () => { try { localStorage.setItem("duo-login-email", email.trim()); } catch {} setOpening(true); navStart(); router.replace(next); router.refresh(); };
 
   async function signIn(e) {
     e.preventDefault();
@@ -67,9 +70,9 @@ function LoginInner() {
           </div>
           {err && <div className="kind-msg" role="alert">{err}</div>}
           {offerCreate ? (
-            <button type="button" className="save-btn" disabled={busy} onClick={createAccount}>{busy ? "creating…" : "Yes, create my account 💛"}</button>
+            <button type="button" className="save-btn" disabled={busy || opening} onClick={createAccount}>{opening ? "opening Duo…" : busy ? "creating…" : "Yes, create my account 💛"}</button>
           ) : (
-            <button className="save-btn" disabled={busy || !email.trim() || pw.length < 6}>{busy ? "checking…" : "Sign in 💛"}</button>
+            <button className="save-btn" disabled={busy || opening || !email.trim() || pw.length < 6}>{opening ? "opening Duo…" : busy ? "checking…" : "Sign in 💛"}</button>
           )}
         </form>
         <div className="tiny">New here? Sign in with the email + password you want, and we'll create your account on the spot. Pick a password you'll remember — there's no reset email.</div>

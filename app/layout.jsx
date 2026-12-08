@@ -1,5 +1,6 @@
 import "./globals.css";
 import "./app-extra.css";
+import NavProgress from "@/components/NavProgress";
 
 // what WhatsApp, iMessage etc. show for a shared link: a title, a line and the picture in public/og.png (Zain, 7 Dec).
 // The picture is a plain file, so a link preview never has to sign in to fetch it.
@@ -44,7 +45,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400..900&family=Caveat:wght@500;700&display=swap" rel="stylesheet" />
       </head>
-      <body>{children}</body>
+      <body><NavProgress />{children}</body>
     </html>
   );
 }
